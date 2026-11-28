@@ -5,8 +5,10 @@ generated tournament: a branching map of tables, each played against three
 unique opponents until someone reaches 50 points. Inspired by Balatro (rule-bending
 builds) and Slay the Spire (map, opponents with intents, run structure).
 
-Status: planning. All numbers below are starting guesses, to be tuned with the
-simulation harness in milestone 2.
+Status: milestones 1–7 are implemented and playable (`npm run dev`). See
+section 10 for what was built, and where the build differs from the plan.
+Numbers are tuned with the simulation harness (`npm run sim`); the current
+values live in `src/run/balance.ts`.
 
 ## 1. Design pillars
 
@@ -36,7 +38,7 @@ Map node -> Table (hands until someone hits 50) -> Reward -> Map node -> ... -> 
 
 ### Points as HP
 
-- The player has run-wide HP (start: 150).
+- The player has run-wide HP (start: 120, tuned down from 150 in simulation).
 - At the end of a table, the player takes **damage equal to their table score**.
 - HP at 0 ends the run.
 - Placement at the table decides the reward tier:
@@ -98,14 +100,22 @@ three layers.
 
 ### Relics (passive, player only)
 
-Rule changes that apply only to the player. Examples:
+Rule changes that apply only to the player. Each has an upgraded version (rest sites).
 
-- *Long Sleeve* — pass 4 cards instead of 3.
 - *Thick Skin* — the first heart taken each hand scores 0.
-- *Marked Deck* — see where one of your passed cards ends up.
 - *Lucky Jack* — the Jack of Diamonds is worth −10 to you.
 - *Ringleader* — you may lead hearts before they are broken.
 - *Lunatic* — your moon shots give 39 instead of 26.
+- *Marked Deck* — one random card from each opponent is revealed at the start of each hand.
+- *Pickpocket* — 2 extra gold for each trick you win without points.
+- *Spade Sense* — you always know who holds the Queen of Spades.
+- *Iron Stomach* — the Queen of Spades is worth 7 to you.
+- *Gravity Well* — the Queen of Spades is worth 5 more to your opponents.
+- *Thorns* — hearts you play onto tricks an opponent wins are worth double.
+
+*Long Sleeve* (pass 4) was dropped: passing an extra card leaves seats with
+uneven hands. *Marked Deck* was redefined, since you always know where your
+own passed cards go.
 
 ### Enchantments (on shared cards)
 
@@ -120,7 +130,8 @@ run, but anyone can be dealt the card. Examples:
 ### Consumables (single use, played during a hand)
 
 - *Switch* — swap one card with a chosen opponent.
-- *Void* — discard every card of one suit and redraw that many from a side pile.
+- *Void* — trade every card of one suit for random cards of other suits from
+  your opponents. (All 52 cards are dealt, so there is no side pile to draw from.)
 - *Command* — choose the suit of the next lead.
 - *Peek* — reveal one opponent's hand for a trick.
 
@@ -192,3 +203,53 @@ layer is built.
   shooter build has to earn its safety through relics and consumables.
 - **Starting bonus is deferred.** No character or class choice for now. Revisit
   after the run layer (milestone 5) is playable.
+
+## 10. Implementation status
+
+| Milestone | State | Where |
+| --- | --- | --- |
+| 1. Rules engine | Done | `src/engine/` |
+| 2. AI and simulation | Done | `src/ai/`, `sim/simulate.ts` |
+| 3. Playable table | Done | `src/ui/screens/table.ts` |
+| 4. Modifier pipeline and relics | Done, 10 relics | `src/engine/modifiers.ts`, `src/content/relics.ts` |
+| 5. Run layer | Done, 3 acts | `src/run/` |
+| 6. Opponent identity | Done, incl. rivals | `src/run/opponents.ts`, `src/ai/quirks.ts` |
+| 7. Content and balance | First pass | `src/content/`, `src/run/balance.ts` |
+| 8. Meta and polish | Only save/continue | — |
+
+### Simulation results (current balance)
+
+AI in every seat, including the player's. The player AI never uses
+consumables or information relics, so a human should do somewhat better.
+
+- 50-point table: 4.5 hands on average (p10 3, p90 6). 100-point boss table: 9.5 hands.
+- Full runs, random path: about 55% of runs win. Deaths are spread over act 1
+  (22%), act 2 (17%) and act 3 (6%).
+- Relics, in points saved per 50-point table: Lucky Jack 7, Gravity Well 5,
+  Iron Stomach 3, Thorns 2, Thick Skin 2. Lunatic, Ringleader and the
+  information relics show nothing because the AI player cannot use them.
+
+### Changes from the plan made during the build
+
+- **Starting HP is 120**, not 150. At 150 the baseline AI won about 70% of runs.
+- **Healing between acts**: beating a boss heals half of your missing HP.
+- **Opponents scale by act**: act 1 favours Hoarders and Cowards, act 3
+  favours Counters and Sharks.
+- **Moon shot** is taking all 13 hearts and the Queen, whatever modifiers do
+  to their point values.
+- **Surviving a boss table** is what advances the act; placement only
+  decides the reward.
+- **Rewards**: first place at a normal table offers one relic and two
+  consumables to choose from; second and third offer two consumables. Elites
+  and bosses offer three relics.
+- **Information relics** (Marked Deck, Spade Sense) and Peek are handled by the
+  table session, not the rules engine, since they change what you see rather
+  than the rules.
+
+### Next steps
+
+- Teach the player AI to use consumables and information, so simulated win
+  rates reflect a skilled human better.
+- Playtest relic strength: Lucky Jack looks too strong, and Ringleader and
+  Lunatic need a human to judge.
+- Milestone 8: run history, unlocks, sound and an art pass.

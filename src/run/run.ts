@@ -169,6 +169,7 @@ export function finishTable(run: RunState, setup: TableSetup, record: TableRecor
     kind: setup.kind,
     placement,
     scores: [...scores],
+    names: ['You', ...setup.seats.map((seat) => seat.profile.name)],
     busted,
     damage,
     heal,

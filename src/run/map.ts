@@ -96,7 +96,8 @@ function connectRows(from: MapNode[], to: MapNode[], rng: Rng): void {
   for (const node of from) {
     const byDistance = [...to].sort((a, b) => Math.abs(a.x - node.x) - Math.abs(b.x - node.x));
     node.next.push(byDistance[0].id);
-    if (byDistance.length > 1 && rng.chance(0.45)) {
+    const secondIsClose = byDistance.length > 1 && Math.abs(byDistance[1].x - node.x) <= 0.35;
+    if (secondIsClose && rng.chance(0.55)) {
       node.next.push(byDistance[1].id);
     }
   }

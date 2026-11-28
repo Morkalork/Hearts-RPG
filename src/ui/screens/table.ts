@@ -1,0 +1,612 @@
+import { ARCHETYPES, Intent, QUIRKS } from '../../ai';
+import { BOSSES } from '../../content/bosses';
+import { CONSUMABLES, ConsumableId, ConsumableUse } from '../../content/consumables';
+import { ELITE_TRAITS } from '../../content/elites';
+import {
+  Card,
+  CardId,
+  HandResult,
+  PASS_COUNT,
+  PLAYER_SEAT,
+  SEAT_COUNT,
+  SUIT_NAMES,
+  SUIT_SYMBOLS,
+  SUITS,
+  Suit,
+  Trick,
+  cardId,
+  cardLabel,
+  currentHandPoints,
+  isQueenOfSpades,
+  passTarget,
+  passableCards,
+} from '../../engine';
+import { QuirkReveal, RunState, TableSession, TableSetup, buildTableSetup, finishTable, spendConsumable } from '../../run';
+import { renderCard, renderCardBack } from '../cards';
+import { classes, delay, h } from '../dom';
+import { SPEED_TIMINGS, Speed } from '../settings';
+import type { App } from '../app';
+import { runHeader } from './common';
+
+const SEAT_POSITIONS = ['bottom', 'left', 'top', 'right'] as const;
+const DIRECTION_LABEL = { left: 'left', right: 'right', across: 'across', hold: 'hold' } as const;
+
+export class TableController {
+  private readonly app: App;
+  /** The run before this table, kept for saving consumable use. */
+  private baseRun: RunState;
+  /** The run including this table's new opponents. */
+  private run: RunState;
+  private readonly setup: TableSetup;
+  private readonly session: TableSession;
+  private selectedPass = new Set<CardId>();
+  private hint = new Set<CardId>();
+  private received = new Set<CardId>();
+  private displayTrick: Trick | null = null;
+  private lastPlay: { seat: number; id: CardId } | null = null;
+  private busy = false;
+  private autoFinishing = false;
+  private handResult: HandResult | null = null;
+  private log: string[] = [];
+
+  constructor(app: App, run: RunState, nodeId: string) {
+    this.app = app;
+    this.baseRun = run;
+    const built = buildTableSetup(run, nodeId);
+    this.run = built.run;
+    this.setup = built.setup;
+    this.session = new TableSession(built.setup, run.relics);
+    this.introLog();
+  }
+
+  private get timing() {
+    return SPEED_TIMINGS[this.app.settings.speed];
+  }
+
+  private name(seat: number): string {
+    if (seat === PLAYER_SEAT) {
+      return 'You';
+    }
+    return this.setup.seats[seat - 1].profile.name;
+  }
+
+  private addLog(message: string): void {
+    this.log = [message, ...this.log].slice(0, 8);
+  }
+
+  private introLog(): void {
+    if (this.setup.kind === 'boss' && this.setup.bossRule !== null) {
+      this.addLog(`${BOSSES[this.run.map.boss].name} sits down. ${this.setup.bossRule}`);
+    }
+    for (const seat of this.setup.seats) {
+      if (seat.isRival) {
+        this.addLog(`${seat.profile.name} is back for another round.`);
+      }
+      if (seat.eliteTrait !== null) {
+        const trait = ELITE_TRAITS[seat.eliteTrait];
+        this.addLog(`${seat.profile.name} is an elite: ${trait.name}. ${trait.description}`);
+      }
+    }
+    this.addLog(`First to ${this.session.target} ends the table.`);
+  }
+
+  private logReveal(reveal: QuirkReveal | null): void {
+    if (reveal === null) {
+      return;
+    }
+    const quirk = QUIRKS[reveal.quirk];
+    this.addLog(`💡 ${this.name(reveal.seat)} shows a habit: ${quirk.name}. ${quirk.description}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // Flow
+  // -------------------------------------------------------------------------
+
+  afterRender(): void {
+    if (this.busy || this.handResult !== null) {
+      return;
+    }
+    const hand = this.session.hand;
+    if (hand.phase === 'complete') {
+      void this.advance();
+      return;
+    }
+    if (hand.phase === 'playing' && (!this.session.isPlayerTurn() || this.autoFinishing)) {
+      void this.advance();
+      return;
+    }
+    if (this.session.isPlayerTurn() && this.app.settings.autoPlayForced && this.session.playerLegal().length === 1) {
+      void this.advance();
+    }
+  }
+
+  private async step(card: Card | null): Promise<void> {
+    const { event, reveal } = this.session.step(card);
+    this.lastPlay = { seat: event.seat, id: cardId(event.card) };
+    this.logReveal(reveal);
+    if (event.trickComplete) {
+      const tricks = this.session.hand.completedTricks;
+      this.displayTrick = tricks[tricks.length - 1];
+      this.received.clear();
+      this.app.render();
+      await delay(this.autoFinishing ? Math.min(150, this.timing.trick) : this.timing.trick);
+      this.displayTrick = null;
+      this.lastPlay = null;
+    }
+    this.app.render();
+  }
+
+  private async advance(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      for (let guard = 0; guard < 200; guard++) {
+        const hand = this.session.hand;
+        if (hand.phase === 'complete') {
+          this.handResult = this.session.finishHand();
+          this.autoFinishing = false;
+          this.describeResult(this.handResult);
+          break;
+        }
+        if (hand.phase !== 'playing') {
+          break;
+        }
+        if (!this.autoFinishing && this.session.isSettled()) {
+          this.autoFinishing = true;
+          this.addLog('No points are left in play, so the rest of the hand plays itself.');
+        }
+        if (this.session.isPlayerTurn() && !this.autoFinishing) {
+          const legal = this.session.playerLegal();
+          if (legal.length === 1 && this.app.settings.autoPlayForced) {
+            await delay(this.timing.play);
+            await this.step(legal[0]);
+            continue;
+          }
+          break;
+        }
+        await delay(this.autoFinishing ? 40 : this.timing.play);
+        await this.step(null);
+      }
+    } finally {
+      this.busy = false;
+      this.app.render();
+    }
+  }
+
+  private describeResult(result: HandResult): void {
+    if (result.moonShooter !== null) {
+      this.addLog(`🌕 ${this.name(result.moonShooter)} shot the moon!`);
+    }
+  }
+
+  private async playCard(card: Card): Promise<void> {
+    if (this.busy || !this.session.isPlayerTurn()) {
+      return;
+    }
+    this.hint.clear();
+    this.busy = true;
+    try {
+      await this.step(card);
+    } finally {
+      this.busy = false;
+    }
+    await this.advance();
+  }
+
+  private togglePass(card: Card): void {
+    const id = cardId(card);
+    if (this.selectedPass.has(id)) {
+      this.selectedPass.delete(id);
+    } else if (this.selectedPass.size < PASS_COUNT) {
+      this.selectedPass.add(id);
+    }
+    this.app.render();
+  }
+
+  private submitPass(): void {
+    const hand = this.session.hand.hands[PLAYER_SEAT];
+    const cards = hand.filter((c) => this.selectedPass.has(cardId(c)));
+    if (cards.length !== PASS_COUNT) {
+      return;
+    }
+    const direction = this.session.hand.passDirection;
+    const reveals = this.session.passCards(cards);
+    this.selectedPass.clear();
+    this.hint.clear();
+    this.received = new Set(this.session.hand.received[PLAYER_SEAT].map(cardId));
+    const from = this.session.hand.received[PLAYER_SEAT].map(cardLabel).join(' ');
+    this.addLog(`You passed ${direction} and received ${from}.`);
+    for (const reveal of reveals) {
+      this.logReveal(reveal);
+    }
+    this.app.render();
+  }
+
+  private showHint(): void {
+    if (this.session.hand.phase === 'passing') {
+      this.hint = new Set(this.session.suggestedPass().map(cardId));
+    }
+    this.app.render();
+  }
+
+  private nextHand(): void {
+    this.handResult = null;
+    this.session.nextHand();
+    this.received.clear();
+    this.lastPlay = null;
+    const direction = this.session.hand.passDirection;
+    if (direction === 'hold') {
+      this.addLog(`Hand ${this.session.hand.handNumber + 1}: no passing.`);
+    } else {
+      this.addLog(`Hand ${this.session.hand.handNumber + 1}: pass ${direction}.`);
+    }
+    this.app.render();
+  }
+
+  private leaveTable(): void {
+    const result = finishTable(this.run, this.setup, { table: this.session.table, revealed: this.session.revealed });
+    this.app.table = null;
+    this.app.setRun(result);
+  }
+
+  // -------------------------------------------------------------------------
+  // Consumables
+  // -------------------------------------------------------------------------
+
+  private canUseConsumable(): boolean {
+    return !this.busy && this.session.isPlayerTurn() && !this.autoFinishing && this.handResult === null;
+  }
+
+  private useConsumable(index: number, use: ConsumableUse): void {
+    const message = this.session.useConsumable(use);
+    this.addLog(`${CONSUMABLES[use.id].icon} ${message}`);
+    this.run = spendConsumable(this.run, index);
+    this.baseRun = spendConsumable(this.baseRun, index);
+    this.app.closeModal();
+    this.app.setRun(this.baseRun);
+  }
+
+  private openConsumable(index: number, id: ConsumableId): void {
+    const def = CONSUMABLES[id];
+    const opponents = [1, 2, 3];
+    const suitButtons = (onPick: (suit: Suit) => void) =>
+      h('div', { class: 'choice-row' }, SUITS.map((suit) =>
+        h('button', { class: `suit-button suit-${suit}`, onclick: () => onPick(suit) }, `${SUIT_SYMBOLS[suit]} ${SUIT_NAMES[suit]}`)));
+    const opponentButtons = (onPick: (seat: number) => void) =>
+      h('div', { class: 'choice-row' }, opponents.map((seat) =>
+        h('button', { onclick: () => onPick(seat) }, `${this.setup.seats[seat - 1].profile.portrait} ${this.name(seat)}`)));
+    let body: HTMLElement;
+    switch (def.target) {
+      case 'suit': {
+        body = suitButtons((suit) => {
+          if (id === 'void') {
+            this.useConsumable(index, { id: 'void', seat: PLAYER_SEAT, suit });
+          } else {
+            this.useConsumable(index, { id: 'command', seat: PLAYER_SEAT, suit });
+          }
+        });
+        break;
+      }
+      case 'opponent': {
+        body = opponentButtons((seat) => this.useConsumable(index, { id: 'peek', seat: PLAYER_SEAT, opponent: seat }));
+        break;
+      }
+      case 'opponentAndCard': {
+        let chosenSeat: number | null = null;
+        const cardsRow = h('div', { class: 'choice-cards' });
+        const status = h('p', { class: 'muted' }, 'First choose who to switch with.');
+        const renderCards = () => {
+          cardsRow.replaceChildren(...this.session.hand.hands[PLAYER_SEAT].map((card) =>
+            renderCard(card, {
+              size: 'small',
+              disabled: chosenSeat === null,
+              enchantment: this.run.enchantments[cardId(card)],
+              onClick: () => {
+                if (chosenSeat !== null) {
+                  this.useConsumable(index, { id: 'switch', seat: PLAYER_SEAT, opponent: chosenSeat, card });
+                }
+              },
+            })));
+        };
+        renderCards();
+        body = h('div', {},
+          opponentButtons((seat) => {
+            chosenSeat = seat;
+            status.textContent = `Now choose the card to give ${this.name(seat)}.`;
+            renderCards();
+          }),
+          status,
+          cardsRow,
+        );
+        break;
+      }
+    }
+    this.app.showModal(
+      h('div', { class: 'consumable-modal' },
+        h('h2', {}, `${def.icon} ${def.name}`),
+        h('p', {}, def.description),
+        body,
+        h('div', { class: 'actions' }, h('button', { class: 'ghost', onclick: () => this.app.closeModal() }, 'Cancel')),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+
+  private intentFor(seat: number): Intent | null {
+    return this.session.intents[seat] ?? null;
+  }
+
+  private moonAbandoned(seat: number): boolean {
+    const hand = this.session.hand;
+    for (let s = 0; s < SEAT_COUNT; s++) {
+      if (s === seat) {
+        continue;
+      }
+      if (hand.taken[s].some((t) => t.card.suit === 'H' || isQueenOfSpades(t.card))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private renderIntent(seat: number): HTMLElement | null {
+    const intent = this.intentFor(seat);
+    if (intent === null || this.session.hand.phase === 'passing') {
+      return h('span', { class: 'intent muted', title: 'Intent shows once the cards are passed.' }, '… deciding');
+    }
+    switch (intent.kind) {
+      case 'safe': {
+        return h('span', { class: 'intent safe', title: 'Trying to take as few points as possible.' }, '🛡 Playing safe');
+      }
+      case 'moon': {
+        const abandoned = this.moonAbandoned(seat);
+        return h('span', { class: classes('intent', 'moon', abandoned && 'abandoned'), title: abandoned ? 'Someone else has taken points, so the moon is off.' : 'Trying to take every heart and the Queen.' }, abandoned ? '🌑 Moon (failed)' : '🌕 Going for the moon');
+      }
+      case 'hunt': {
+        const target = intent.target ?? 0;
+        return h('span', { class: 'intent hunt', title: 'Will dump points on this seat when it can.' }, `🎯 Hunting ${target === PLAYER_SEAT ? 'you' : this.name(target)}`);
+      }
+    }
+  }
+
+  private scoreBar(seat: number): HTMLElement {
+    const score = this.session.table.scores[seat];
+    let handPts = 0;
+    if (this.session.hand.phase !== 'complete') {
+      handPts = currentHandPoints(this.session.hand, seat, this.session.rules);
+    }
+    const target = this.session.target;
+    const pct = Math.max(0, Math.min(100, (score / target) * 100));
+    const handPct = Math.max(0, Math.min(100 - pct, (Math.max(0, handPts) / target) * 100));
+    return h('div', { class: 'score' },
+      h('div', { class: 'score-track' },
+        h('div', { class: 'score-fill', style: `width:${pct}%` }),
+        h('div', { class: 'score-hand', style: `left:${pct}%;width:${handPct}%` }),
+      ),
+      h('span', { class: 'score-text' }, `${score}`, handPts !== 0 ? h('span', { class: 'score-delta' }, ` ${handPts > 0 ? '+' : ''}${handPts}`) : null, h('span', { class: 'muted' }, ` / ${target}`)),
+    );
+  }
+
+  private renderOpponent(seat: number): HTMLElement {
+    const info = this.setup.seats[seat - 1];
+    const profile = info.profile;
+    const personality = this.setup.personalities[seat];
+    const archetype = ARCHETYPES[personality.archetype];
+    const hand = this.session.hand;
+    const visible = this.session.visibleCards(seat);
+    const visibleIds = new Set(visible.map(cardId));
+    const hiddenCount = hand.hands[seat].length - visible.length;
+    const isTurn = hand.phase === 'playing' && hand.turn === seat && this.displayTrick === null;
+    const peeking = this.session.peekSeat === seat;
+    return h('div', { class: classes('seat', 'opponent', `seat-${SEAT_POSITIONS[seat]}`, isTurn && 'active', profile.isBoss && 'boss', info.eliteTrait !== null && 'elite') },
+      h('div', { class: 'seat-head' },
+        h('div', { class: 'portrait' }, profile.portrait),
+        h('div', { class: 'seat-id' },
+          h('div', { class: 'seat-name' }, profile.name),
+          h('div', { class: 'seat-tags' },
+            h('span', { class: 'tag archetype', title: archetype.description }, profile.isBoss ? 'Boss' : archetype.name),
+            info.isRival ? h('span', { class: 'tag rival', title: `You have met ${profile.name} ${profile.timesMet} time${profile.timesMet === 1 ? '' : 's'} before.` }, `Rival ×${profile.timesMet}`) : null,
+            info.eliteTrait !== null ? h('span', { class: 'tag elite', title: ELITE_TRAITS[info.eliteTrait].description }, `💀 ${ELITE_TRAITS[info.eliteTrait].name}`) : null,
+          ),
+        ),
+      ),
+      this.scoreBar(seat),
+      this.renderIntent(seat),
+      h('div', { class: 'quirks' },
+        personality.quirks.map((q) => {
+          if (this.session.isRevealed(seat, q)) {
+            return h('span', { class: 'quirk known', title: QUIRKS[q].description }, QUIRKS[q].name);
+          }
+          return h('span', { class: 'quirk hidden', title: 'A habit you have not seen yet.' }, '???');
+        }),
+      ),
+      h('div', { class: 'seat-cards' },
+        visible.map((c) => renderCard(c, { size: 'tiny', enchantment: this.run.enchantments[cardId(c)], extraClass: peeking || this.session.faceUp ? '' : 'known' })),
+        hiddenCount > 0 ? h('div', { class: 'backs' }, Array.from({ length: hiddenCount }, () => renderCardBack('tiny'))) : null,
+        visibleIds.size === 0 && hiddenCount === 0 ? h('span', { class: 'muted small-text' }, 'No cards') : null,
+      ),
+    );
+  }
+
+  private renderTrick(): HTMLElement {
+    const hand = this.session.hand;
+    const trick = this.displayTrick ?? hand.currentTrick;
+    const winner = this.displayTrick?.winner ?? null;
+    const slots = SEAT_POSITIONS.map((pos, seat) => {
+      const play = trick.plays.find((p) => p.seat === seat);
+      if (play === undefined) {
+        return h('div', { class: `trick-slot slot-${pos}` });
+      }
+      const isNew = this.lastPlay !== null && this.lastPlay.seat === seat && this.lastPlay.id === cardId(play.card) && this.displayTrick === null;
+      return h('div', { class: `trick-slot slot-${pos}` },
+        renderCard(play.card, {
+          enchantment: this.run.enchantments[cardId(play.card)],
+          extraClass: classes(isNew && `fly-${pos}`, winner === seat && 'trick-winner', winner !== null && winner !== seat && 'trick-loser'),
+        }));
+    });
+    const status: string[] = [];
+    if (hand.phase === 'playing') {
+      status.push(hand.heartsBroken ? '♥ broken' : '♥ not broken');
+      if (hand.forcedLeadSuit !== null) {
+        status.push(`👑 next lead: ${SUIT_SYMBOLS[hand.forcedLeadSuit]}`);
+      }
+    }
+    let caption = '';
+    if (winner !== null) {
+      caption = `${this.name(winner)} take${winner === PLAYER_SEAT ? '' : 's'} the trick`;
+    } else if (hand.phase === 'passing') {
+      caption = hand.passDirection === 'hold' ? '' : `Choose ${PASS_COUNT} cards to pass ${DIRECTION_LABEL[hand.passDirection]}`;
+    } else if (this.session.isPlayerTurn() && !this.busy) {
+      caption = 'Your turn';
+    }
+    return h('div', { class: 'trick-area' },
+      slots,
+      h('div', { class: 'trick-center' },
+        h('div', { class: 'trick-caption' }, caption),
+        h('div', { class: 'trick-status' }, status.join(' · ')),
+      ),
+    );
+  }
+
+  private renderPlayer(): HTMLElement {
+    const hand = this.session.hand;
+    const myCards = hand.hands[PLAYER_SEAT];
+    const passing = hand.phase === 'passing';
+    const legal = new Set(this.session.playerLegal().map(cardId));
+    const myTurn = this.session.isPlayerTurn() && !this.busy && this.handResult === null && !this.autoFinishing;
+    const passable = new Set(passableCards(hand, PLAYER_SEAT, this.session.rules).map(cardId));
+
+    const cards = myCards.map((card) => {
+      const id = cardId(card);
+      if (passing) {
+        const canPass = passable.has(id);
+        return renderCard(card, {
+          selected: this.selectedPass.has(id),
+          highlight: this.hint.has(id),
+          disabled: !canPass,
+          enchantment: this.run.enchantments[id],
+          title: canPass ? undefined : 'This card cannot be passed.',
+          onClick: canPass ? () => this.togglePass(card) : undefined,
+        });
+      }
+      const playable = myTurn && legal.has(id);
+      return renderCard(card, {
+        playable,
+        disabled: myTurn && !playable,
+        highlight: this.received.has(id),
+        enchantment: this.run.enchantments[id],
+        title: this.received.has(id) ? 'Passed to you this hand' : undefined,
+        onClick: playable ? () => void this.playCard(card) : undefined,
+      });
+    });
+
+    let actions: HTMLElement;
+    if (passing) {
+      const target = passTarget(PLAYER_SEAT, hand.passDirection);
+      actions = h('div', { class: 'player-actions' },
+        h('button', { class: 'ghost small', onclick: () => this.showHint(), title: 'Highlight the cards the AI would pass' }, 'Hint'),
+        h('button', { class: 'primary', disabled: this.selectedPass.size !== PASS_COUNT, onclick: () => this.submitPass() },
+          `Pass ${this.selectedPass.size}/${PASS_COUNT} ${DIRECTION_LABEL[hand.passDirection]} to ${this.name(target)}`),
+      );
+    } else {
+      const usable = this.canUseConsumable();
+      actions = h('div', { class: 'player-actions' },
+        this.run.consumables.map((id, index) => {
+          const def = CONSUMABLES[id];
+          return h('button', {
+            class: 'consumable-button',
+            disabled: !usable,
+            title: `${def.name}: ${def.description}${usable ? '' : ' (Use on your turn.)'}`,
+            onclick: () => this.openConsumable(index, id),
+          }, `${def.icon} ${def.name}`);
+        }),
+      );
+    }
+    return h('div', { class: classes('seat', 'player', myTurn && 'active') },
+      h('div', { class: 'player-bar' },
+        h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT)),
+        actions,
+      ),
+      h('div', { class: classes('hand', passing && 'passing') }, cards),
+    );
+  }
+
+  private renderHandResult(result: HandResult): HTMLElement {
+    const finished = this.session.finished;
+    const rows = [0, 1, 2, 3].map((seat) => h('tr', { class: seat === PLAYER_SEAT ? 'you' : '' },
+      h('td', {}, this.name(seat)),
+      h('td', { class: 'num' }, `${result.points[seat] > 0 ? '+' : ''}${result.points[seat]}`),
+      h('td', { class: 'num strong' }, String(this.session.table.scores[seat])),
+    ));
+    let headline = `Hand ${result.handNumber + 1} done`;
+    if (result.moonShooter !== null) {
+      headline = `🌕 ${this.name(result.moonShooter)} shot the moon!`;
+    }
+    if (finished) {
+      const loser = this.session.table.scores.findIndex((s) => s >= this.session.target);
+      headline = `${this.name(loser)} reached ${this.session.target}. The table is over.`;
+    }
+    const damage = Math.max(0, this.session.table.scores[PLAYER_SEAT]);
+    return h('div', { class: 'hand-result' },
+      h('h2', {}, headline),
+      h('table', { class: 'result-table' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'num' }, 'Hand'), h('th', { class: 'num' }, 'Total'))),
+        h('tbody', {}, rows),
+      ),
+      finished
+        ? h('p', {}, `You take ${damage} damage.`)
+        : h('p', { class: 'muted' }, `If the table ended now you would take ${damage} damage.`),
+      h('div', { class: 'actions' },
+        finished
+          ? h('button', { class: 'primary', onclick: () => this.leaveTable() }, 'Leave the table')
+          : h('button', { class: 'primary', onclick: () => this.nextHand() }, 'Next hand'),
+      ),
+    );
+  }
+
+  private speedControl(): HTMLElement {
+    const speeds: Speed[] = ['normal', 'fast', 'instant'];
+    return h('div', { class: 'speed', title: 'Animation speed' },
+      speeds.map((s) => h('button', {
+        class: classes('ghost', 'small', this.app.settings.speed === s && 'on'),
+        onclick: () => this.app.updateSettings({ speed: s }),
+      }, s === 'normal' ? '▶' : s === 'fast' ? '▶▶' : '⏭')),
+    );
+  }
+
+  render(): HTMLElement {
+    const hand = this.session.hand;
+    const kind = this.setup.kind === 'boss' ? 'Boss table' : this.setup.kind === 'elite' ? 'Elite table' : 'Table';
+    let playerTotal = this.session.table.scores[PLAYER_SEAT];
+    if (hand.phase !== 'complete') {
+      playerTotal += Math.max(0, currentHandPoints(hand, PLAYER_SEAT, this.session.rules));
+    }
+    const projected = this.run.hp - Math.max(0, playerTotal);
+    const info = h('div', { class: 'table-info' },
+      h('span', {}, `${kind} · to ${this.session.target}`),
+      h('span', {}, `Hand ${hand.handNumber + 1}`),
+      h('span', {}, hand.passDirection === 'hold' ? 'No pass' : `Pass ${hand.passDirection}`),
+      this.speedControl(),
+    );
+    return h('div', { class: classes('screen', 'table-screen', `kind-${this.setup.kind}`) },
+      runHeader(this.app, this.run, info, projected),
+      this.setup.bossRule !== null
+        ? h('div', { class: 'boss-banner' }, `${BOSSES[this.run.map.boss].portrait} ${BOSSES[this.run.map.boss].name}: ${this.setup.bossRule}`)
+        : null,
+      h('div', { class: 'felt' },
+        this.renderOpponent(2),
+        this.renderOpponent(1),
+        this.renderTrick(),
+        this.renderOpponent(3),
+        h('div', { class: 'table-log' }, this.log.map((line, i) => h('div', { class: classes('log-line', i === 0 && 'latest') }, line))),
+      ),
+      this.renderPlayer(),
+      this.handResult !== null ? h('div', { class: 'overlay' }, this.renderHandResult(this.handResult)) : null,
+    );
+  }
+}

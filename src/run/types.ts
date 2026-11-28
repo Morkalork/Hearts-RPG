@@ -51,6 +51,8 @@ export interface TableOutcome {
   kind: 'table' | 'elite' | 'boss';
   placement: number;
   scores: number[];
+  /** Seat names, 'You' first. */
+  names: string[];
   busted: boolean;
   damage: number;
   heal: number;
