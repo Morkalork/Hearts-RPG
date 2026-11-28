@@ -481,58 +481,75 @@ export class TableController {
     const myTurn = this.session.isPlayerTurn() && !this.busy && this.handResult === null && !this.autoFinishing;
     const passable = new Set(passableCards(hand, PLAYER_SEAT, this.session.rules).map(cardId));
 
-    const cards = myCards.map((card) => {
-      const id = cardId(card);
-      if (passing) {
-        const canPass = passable.has(id);
-        return renderCard(card, {
-          selected: this.selectedPass.has(id),
-          highlight: this.hint.has(id),
-          disabled: !canPass,
-          enchantment: this.run.enchantments[id],
-          title: canPass ? undefined : 'This card cannot be passed.',
-          onClick: canPass ? () => this.togglePass(card) : undefined,
-        });
-      }
-      const playable = myTurn && legal.has(id);
-      return renderCard(card, {
-        playable,
-        disabled: myTurn && !playable,
-        highlight: this.received.has(id),
-        enchantment: this.run.enchantments[id],
-        title: this.received.has(id) ? 'Passed to you this hand' : undefined,
-        onClick: playable ? () => void this.playCard(card) : undefined,
-      });
+    // Cards sit in slots that shrink to fit the screen; each card overflows its
+    // slot so the hand overlaps like a real fan.
+    const count = myCards.length;
+    const slots = myCards.map((card, index) => {
+      const offset = index - (count - 1) / 2;
+      const style = `--rot:${(offset * 0.9).toFixed(2)}deg;--arc:${(offset * offset * 0.3).toFixed(1)}px`;
+      return h('div', { class: 'hand-slot', style }, this.renderHandCard(card, passing, passable, legal, myTurn));
     });
 
-    let actions: HTMLElement;
+    return h('div', { class: classes('seat', 'player', myTurn && 'active') },
+      h('div', { class: 'player-bar' },
+        h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT)),
+        this.renderPlayerActions(passing),
+      ),
+      h('div', { class: classes('hand', passing && 'passing') }, slots),
+    );
+  }
+
+  private renderHandCard(
+    card: Card,
+    passing: boolean,
+    passable: ReadonlySet<CardId>,
+    legal: ReadonlySet<CardId>,
+    myTurn: boolean,
+  ): HTMLElement {
+    const id = cardId(card);
+    if (passing) {
+      const canPass = passable.has(id);
+      return renderCard(card, {
+        selected: this.selectedPass.has(id),
+        highlight: this.hint.has(id),
+        disabled: !canPass,
+        enchantment: this.run.enchantments[id],
+        title: canPass ? undefined : 'This card cannot be passed.',
+        onClick: canPass ? () => this.togglePass(card) : undefined,
+      });
+    }
+    const playable = myTurn && legal.has(id);
+    return renderCard(card, {
+      playable,
+      disabled: myTurn && !playable,
+      highlight: this.received.has(id),
+      enchantment: this.run.enchantments[id],
+      title: this.received.has(id) ? 'Passed to you this hand' : undefined,
+      onClick: playable ? () => void this.playCard(card) : undefined,
+    });
+  }
+
+  private renderPlayerActions(passing: boolean): HTMLElement {
+    const hand = this.session.hand;
     if (passing) {
       const target = passTarget(PLAYER_SEAT, hand.passDirection);
-      actions = h('div', { class: 'player-actions' },
+      return h('div', { class: 'player-actions' },
         h('button', { class: 'ghost small', onclick: () => this.showHint(), title: 'Highlight the cards the AI would pass' }, 'Hint'),
         h('button', { class: 'primary', disabled: this.selectedPass.size !== PASS_COUNT, onclick: () => this.submitPass() },
           `Pass ${this.selectedPass.size}/${PASS_COUNT} ${DIRECTION_LABEL[hand.passDirection]} to ${this.name(target)}`),
       );
-    } else {
-      const usable = this.canUseConsumable();
-      actions = h('div', { class: 'player-actions' },
-        this.run.consumables.map((id, index) => {
-          const def = CONSUMABLES[id];
-          return h('button', {
-            class: 'consumable-button',
-            disabled: !usable,
-            title: `${def.name}: ${def.description}${usable ? '' : ' (Use on your turn.)'}`,
-            onclick: () => this.openConsumable(index, id),
-          }, `${def.icon} ${def.name}`);
-        }),
-      );
     }
-    return h('div', { class: classes('seat', 'player', myTurn && 'active') },
-      h('div', { class: 'player-bar' },
-        h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT)),
-        actions,
-      ),
-      h('div', { class: classes('hand', passing && 'passing') }, cards),
+    const usable = this.canUseConsumable();
+    return h('div', { class: 'player-actions' },
+      this.run.consumables.map((id, index) => {
+        const def = CONSUMABLES[id];
+        return h('button', {
+          class: 'consumable-button',
+          disabled: !usable,
+          title: `${def.name}: ${def.description}${usable ? '' : ' (Use on your turn.)'}`,
+          onclick: () => this.openConsumable(index, id),
+        }, `${def.icon} ${def.name}`);
+      }),
     );
   }
 
