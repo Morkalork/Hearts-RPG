@@ -86,6 +86,10 @@ Opponents are generated from parts, so each table is a new mix.
   hidden and are revealed as they trigger, then stay on the opponent's card for
   the rest of the table. By hand 3 the player should be able to predict passes
   and plays.
+- **Rivals**: an opponent from an earlier table can show up again later in the
+  run. They keep their name, archetype and quirks, and any quirks the player
+  already revealed stay revealed. Rivals that return may gain an extra quirk, so
+  the knowledge is an advantage but not a full solution.
 
 ## 5. Build systems
 
@@ -160,7 +164,7 @@ run, but anyone can be dealt the card. Examples:
    change how a hand is played.
 5. **Run layer** — HP, map generation, rewards, shop, rest. One act, one boss.
 6. **Opponent identity** — generation from archetype and quirks, intents,
-   quirk reveal.
+   quirk reveal, returning rivals.
 7. **Content and balance** — enchantments, consumables, events, acts 2–3,
    more bosses. Tune with the harness.
 8. **Meta and polish** — unlocks, run history, sound, art pass.
@@ -180,9 +184,11 @@ layer is built.
 - **Shared-deck enchantments** — may be confusing or feel random. Prototype
   early in milestone 7 and cut if they do not land.
 
-## 9. Open questions
+## 9. Decisions
 
-- Should damage be the full table score, or the score relative to the table winner?
-- Do opponents ever return later in a run (rivals), carrying their revealed quirks?
-- Is there a starting character or class choice that grants a first relic?
-- Does a failed moon attempt need a consolation, to keep that build viable?
+- **Damage is the full table score.** Not relative to the table winner.
+- **Rivals are in.** Some opponents return later in a run, see section 4.
+- **No moon consolation.** A failed moon attempt costs what it costs. The moon
+  shooter build has to earn its safety through relics and consumables.
+- **Starting bonus is deferred.** No character or class choice for now. Revisit
+  after the run layer (milestone 5) is playable.
