@@ -186,8 +186,9 @@ layer is built.
 
 ## 8. Risks
 
-- **Pace** — 13 tricks times 4 seats is slow. Mitigate with fast animation,
-  auto-play of forced moves, and claiming the rest of a hand when the outcome is fixed.
+- **Pace** — 13 tricks times 4 seats is slow. Mitigate with fast animation and
+  an optional "Finish hand" button once no points are left in play. The
+  player's cards are never played automatically, not even forced moves.
 - **AI quality** — opponents must be competent but readable. The archetype and
   quirk split is meant to give both.
 - **Variance** — a bad deal should hurt, not kill. Consumables, rest nodes and

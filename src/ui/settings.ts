@@ -4,7 +4,6 @@ export type Speed = 'normal' | 'fast' | 'instant';
 
 export interface Settings {
   speed: Speed;
-  autoPlayForced: boolean;
 }
 
 const KEY = 'hearts-rpg-settings';
@@ -28,7 +27,7 @@ export const SPEED_TIMINGS: Record<Speed, Timings> = {
 };
 
 export function loadSettings(): Settings {
-  const fallback: Settings = { speed: 'normal', autoPlayForced: true };
+  const fallback: Settings = { speed: 'normal' };
   const raw = storageGet(KEY);
   if (raw === null) {
     return fallback;

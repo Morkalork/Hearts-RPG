@@ -116,10 +116,6 @@ export class TableController {
     }
     if (hand.phase === 'playing' && (!this.session.isPlayerTurn() || this.autoFinishing)) {
       void this.advance();
-      return;
-    }
-    if (this.session.isPlayerTurn() && this.app.settings.autoPlayForced && this.session.playerLegal().length === 1) {
-      void this.advance();
     }
   }
 
@@ -194,17 +190,8 @@ export class TableController {
         if (hand.phase !== 'playing') {
           break;
         }
-        if (!this.autoFinishing && this.session.isSettled()) {
-          this.autoFinishing = true;
-          this.addLog('No points are left in play, so the rest of the hand plays itself.');
-        }
+        // Your cards are only ever played by you, unless you chose Finish hand.
         if (this.session.isPlayerTurn() && !this.autoFinishing) {
-          const legal = this.session.playerLegal();
-          if (legal.length === 1 && this.app.settings.autoPlayForced) {
-            await delay(this.timing.play);
-            await this.step(legal[0]);
-            continue;
-          }
           break;
         }
         await delay(this.autoFinishing ? 40 : this.timing.play);
@@ -234,6 +221,16 @@ export class TableController {
       this.busy = false;
     }
     await this.advance();
+  }
+
+  /** Plays out a settled hand quickly, only when you ask for it. */
+  private finishHandForMe(): void {
+    if (this.busy || !this.session.isSettled()) {
+      return;
+    }
+    this.autoFinishing = true;
+    this.addLog('You let the rest of the hand play out.');
+    void this.advance();
   }
 
   private togglePass(card: Card): void {
@@ -631,7 +628,16 @@ export class TableController {
       );
     }
     const usable = this.canUseConsumable();
+    // Once no card left can score, you may hand the rest of the hand to the AI.
+    const offerFinish = usable && this.session.isSettled();
     return h('div', { class: 'player-actions' },
+      offerFinish
+        ? h('button', {
+          class: 'ghost small finish-hand',
+          title: 'No points are left in play. Let the rest of this hand play out quickly.',
+          onclick: () => this.finishHandForMe(),
+        }, 'Finish hand ⏭')
+        : null,
       this.run.consumables.map((id, index) => {
         const def = CONSUMABLES[id];
         return h('button', {

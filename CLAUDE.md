@@ -7,6 +7,11 @@
 - Pushing to `main` deploys to Heroku (app `hearts-rpg`) when automatic
   deploys are enabled in the Heroku dashboard.
 
+## Game rules for the UI
+
+- Never auto-play the player's cards, not even a forced move like the 2 of
+  clubs. Skipping ahead is only ever offered as a button the player chooses.
+
 ## Code style
 
 - TypeScript, strict mode.
