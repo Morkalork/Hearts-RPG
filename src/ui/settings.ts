@@ -9,10 +9,22 @@ export interface Settings {
 
 const KEY = 'hearts-rpg-settings';
 
-export const SPEED_TIMINGS: Record<Speed, { play: number; trick: number }> = {
-  normal: { play: 420, trick: 950 },
-  fast: { play: 140, trick: 380 },
-  instant: { play: 0, trick: 0 },
+export interface Timings {
+  /** Delay before each AI card. */
+  play: number;
+  /** How long a finished trick stays in the middle before it is collected. */
+  trick: number;
+  /** How long the cards take to slide over to the trick's winner. */
+  collect: number;
+  /** How long the cards you received stay lifted after passing. */
+  passReview: number;
+}
+
+export const SPEED_TIMINGS: Record<Speed, Timings> = {
+  normal: { play: 420, trick: 650, collect: 420, passReview: 2200 },
+  fast: { play: 140, trick: 260, collect: 260, passReview: 1300 },
+  // Even at instant speed you get a moment to see what you were passed.
+  instant: { play: 0, trick: 0, collect: 0, passReview: 900 },
 };
 
 export function loadSettings(): Settings {

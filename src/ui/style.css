@@ -23,7 +23,7 @@
   --cw: clamp(46px, 5.4vw, 82px);
   /* The player's hand and the trick are the focus, so they get the big cards. */
   --cw-hand: clamp(86px, 9.4vw, 132px);
-  --cw-trick: clamp(70px, 7vw, 104px);
+  --cw-trick: clamp(60px, min(7vw, 9.5vh), 104px);
   /* How strongly the hand curves; narrow screens use a flatter fan. */
   --fan: 1;
   --radius: 10px;
@@ -433,6 +433,12 @@ input {
   box-shadow: 0 0 0 3px #6fd3ff, 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
+/* Cards you were just passed, lifted out of the hand for a moment. */
+.card.raised {
+  transform: translateY(-30px);
+  box-shadow: 0 0 0 3px #6fd3ff, 0 12px 20px rgba(0, 0, 0, 0.45);
+}
+
 /* Dim without transparency, so overlapping cards never show through. */
 .card.disabled {
   filter: brightness(0.6) saturate(0.6);
@@ -791,6 +797,16 @@ input {
   border-color: #a04a5e;
 }
 
+/* The seat that just took the trick. */
+.seat.opponent.took {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold), 0 0 28px rgba(226, 184, 92, 0.55);
+}
+
+.seat.player.took .hand {
+  filter: drop-shadow(0 0 16px rgba(226, 184, 92, 0.6));
+}
+
 .seat.elite {
   border-color: #9c6bd3;
 }
@@ -948,15 +964,23 @@ input {
   margin-left: -17px;
 }
 
+/* The trick sits in the middle of the table, with its caption underneath. */
+.trick-wrap {
+  grid-area: trick;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
 .trick-area {
   --cw: var(--cw-trick);
-  grid-area: trick;
   position: relative;
   width: calc(var(--cw) * 3.5);
-  height: calc(var(--cw) * 3);
+  height: calc(var(--cw) * 3.2);
   max-width: 100%;
-  justify-self: center;
-  align-self: center;
 }
 
 .trick-slot {
@@ -988,23 +1012,12 @@ input {
 }
 
 .trick-center {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  pointer-events: none;
-  z-index: 2;
-  white-space: nowrap;
-}
-
-.trick-center:has(.trick-caption:not(:empty)) {
-  background: rgba(8, 18, 13, 0.72);
-  border-radius: 10px;
-  padding: 0.2rem 0.7rem;
+  min-height: 2.6rem;
+  max-width: 100%;
 }
 
 .trick-caption {
@@ -1451,7 +1464,7 @@ input {
   :root {
     --cw: clamp(34px, 9.5vw, 56px);
     --cw-hand: min(24vw, 112px);
-    --cw-trick: clamp(58px, 17vw, 84px);
+    --cw-trick: min(14.5vw, 64px);
     --fan: 0.5;
   }
 
@@ -1460,23 +1473,30 @@ input {
     padding: 0.4rem 12px;
   }
 
-  /* Opponents share one compact row at the top, leaving room for the cards. */
+  /*
+   * Every opponent keeps their own side of the table, as at a real one:
+   * left and right in narrow columns, across from you at the top.
+   */
   .felt {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: 84px minmax(0, 1fr) 84px;
     grid-template-rows: auto 1fr auto;
     grid-template-areas:
-      'left top right'
-      'trick trick trick'
+      '. top .'
+      'left trick right'
       'log log log';
-    gap: 0.4rem;
-    padding: 0.4rem 8px;
+    gap: 0.35rem;
+    padding: 0.4rem 6px;
   }
 
-  .seat-top,
+  .seat-top {
+    justify-self: center;
+    width: 100%;
+    max-width: 230px;
+  }
+
   .seat-left,
   .seat-right {
-    justify-self: stretch;
-    align-self: start;
+    align-self: center;
   }
 
   .seat.opponent {
@@ -1484,6 +1504,45 @@ input {
     padding: 0.35rem;
     gap: 0.2rem;
     font-size: 0.75rem;
+  }
+
+  .seat-left .seat-head,
+  .seat-right .seat-head {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .seat-left .seat-name,
+  .seat-right .seat-name {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .seat-left .seat-tags,
+  .seat-right .seat-tags,
+  .seat-left .quirks,
+  .seat-right .quirks {
+    justify-content: center;
+  }
+
+  .seat-left .score,
+  .seat-right .score {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.1rem;
+    text-align: center;
+  }
+
+  .seat-left .intent,
+  .seat-right .intent {
+    text-align: center;
+  }
+
+  .trick-caption {
+    font-size: 1.02rem;
+    line-height: 1.15;
   }
 
   .seat-head {

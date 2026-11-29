@@ -45,6 +45,9 @@ export class TableController {
   private displayTrick: Trick | null = null;
   private lastPlay: { seat: number; id: CardId } | null = null;
   private busy = false;
+  /** True while the cards you were passed are lifted for you to see. */
+  private passReview = false;
+  private endPassReview: (() => void) | null = null;
   private autoFinishing = false;
   private handResult: HandResult | null = null;
   private log: string[] = [];
@@ -103,7 +106,7 @@ export class TableController {
   // -------------------------------------------------------------------------
 
   afterRender(): void {
-    if (this.busy || this.handResult !== null) {
+    if (this.busy || this.handResult !== null || this.passReview) {
       return;
     }
     const hand = this.session.hand;
@@ -126,14 +129,52 @@ export class TableController {
     this.logReveal(reveal);
     if (event.trickComplete) {
       const tricks = this.session.hand.completedTricks;
-      this.displayTrick = tricks[tricks.length - 1];
+      const trick = tricks[tricks.length - 1];
+      this.displayTrick = trick;
       this.received.clear();
       this.app.render();
-      await delay(this.autoFinishing ? Math.min(150, this.timing.trick) : this.timing.trick);
+      if (this.autoFinishing) {
+        await delay(Math.min(120, this.timing.trick));
+        await this.collectTrick(trick.winner, Math.min(150, this.timing.collect));
+      } else {
+        await delay(this.timing.trick);
+        await this.collectTrick(trick.winner, this.timing.collect);
+      }
       this.displayTrick = null;
       this.lastPlay = null;
     }
     this.app.render();
+  }
+
+  /** Slides the cards of the finished trick over to the seat that took it. */
+  private async collectTrick(winner: number | null, duration: number): Promise<void> {
+    if (winner === null || duration <= 0) {
+      return;
+    }
+    const target = this.app.root.querySelector<HTMLElement>(this.seatSelector(winner));
+    const cards = this.app.root.querySelectorAll<HTMLElement>('.trick-area .card');
+    if (target === null || cards.length === 0) {
+      return;
+    }
+    const goal = target.getBoundingClientRect();
+    const goalX = goal.left + goal.width / 2;
+    const goalY = goal.top + goal.height / 2;
+    for (const card of cards) {
+      const box = card.getBoundingClientRect();
+      const dx = goalX - (box.left + box.width / 2);
+      const dy = goalY - (box.top + box.height / 2);
+      card.style.transition = `transform ${duration}ms ease-in, opacity ${duration}ms ease-in`;
+      card.style.transform = `translate(${dx}px, ${dy}px) scale(0.45)`;
+      card.style.opacity = '0';
+    }
+    await delay(duration);
+  }
+
+  private seatSelector(seat: number): string {
+    if (seat === PLAYER_SEAT) {
+      return '.seat.player .hand';
+    }
+    return `.seat.seat-${SEAT_POSITIONS[seat]}`;
   }
 
   private async advance(): Promise<void> {
@@ -221,7 +262,39 @@ export class TableController {
     for (const reveal of reveals) {
       this.logReveal(reveal);
     }
+    void this.reviewPass();
+  }
+
+  /**
+   * Holds play for a moment with the received cards lifted out of the hand,
+   * so you can see what you were passed. Continue (or the timer) ends it.
+   */
+  private async reviewPass(): Promise<void> {
+    this.passReview = true;
     this.app.render();
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        this.endPassReview = null;
+        resolve();
+      }, this.timing.passReview);
+      this.endPassReview = () => {
+        clearTimeout(timer);
+        this.endPassReview = null;
+        resolve();
+      };
+    });
+    this.passReview = false;
+    this.app.render();
+  }
+
+  private passSourceName(): string {
+    const direction = this.session.hand.passDirection;
+    for (let seat = 1; seat < SEAT_COUNT; seat++) {
+      if (passTarget(seat, direction) === PLAYER_SEAT) {
+        return this.name(seat);
+      }
+    }
+    return '';
   }
 
   private showHint(): void {
@@ -401,9 +474,10 @@ export class TableController {
     const visible = this.session.visibleCards(seat);
     const visibleIds = new Set(visible.map(cardId));
     const hiddenCount = hand.hands[seat].length - visible.length;
-    const isTurn = hand.phase === 'playing' && hand.turn === seat && this.displayTrick === null;
+    const isTurn = hand.phase === 'playing' && hand.turn === seat && this.displayTrick === null && !this.passReview;
+    const tookTrick = this.displayTrick !== null && this.displayTrick.winner === seat;
     const peeking = this.session.peekSeat === seat;
-    return h('div', { class: classes('seat', 'opponent', `seat-${SEAT_POSITIONS[seat]}`, isTurn && 'active', profile.isBoss && 'boss', info.eliteTrait !== null && 'elite') },
+    return h('div', { class: classes('seat', 'opponent', `seat-${SEAT_POSITIONS[seat]}`, isTurn && 'active', tookTrick && 'took', profile.isBoss && 'boss', info.eliteTrait !== null && 'elite') },
       h('div', { class: 'seat-head' },
         h('div', { class: 'portrait' }, profile.portrait),
         h('div', { class: 'seat-id' },
@@ -461,11 +535,13 @@ export class TableController {
       caption = `${this.name(winner)} take${winner === PLAYER_SEAT ? '' : 's'} the trick`;
     } else if (hand.phase === 'passing') {
       caption = hand.passDirection === 'hold' ? '' : `Choose ${PASS_COUNT} cards to pass ${DIRECTION_LABEL[hand.passDirection]}`;
+    } else if (this.passReview) {
+      caption = `${this.passSourceName()} passed you these`;
     } else if (this.session.isPlayerTurn() && !this.busy) {
       caption = 'Your turn';
     }
-    return h('div', { class: 'trick-area' },
-      slots,
+    return h('div', { class: 'trick-wrap' },
+      h('div', { class: 'trick-area' }, slots),
       h('div', { class: 'trick-center' },
         h('div', { class: 'trick-caption' }, caption),
         h('div', { class: 'trick-status' }, status.join(' · ')),
@@ -478,8 +554,9 @@ export class TableController {
     const myCards = hand.hands[PLAYER_SEAT];
     const passing = hand.phase === 'passing';
     const legal = new Set(this.session.playerLegal().map(cardId));
-    const myTurn = this.session.isPlayerTurn() && !this.busy && this.handResult === null && !this.autoFinishing;
+    const myTurn = this.session.isPlayerTurn() && !this.busy && this.handResult === null && !this.autoFinishing && !this.passReview;
     const passable = new Set(passableCards(hand, PLAYER_SEAT, this.session.rules).map(cardId));
+    const tookTrick = this.displayTrick !== null && this.displayTrick.winner === PLAYER_SEAT;
 
     // Cards sit in slots that shrink to fit the screen; each card overflows its
     // slot so the hand overlaps like a real fan.
@@ -490,7 +567,7 @@ export class TableController {
       return h('div', { class: 'hand-slot', style }, this.renderHandCard(card, passing, passable, legal, myTurn));
     });
 
-    return h('div', { class: classes('seat', 'player', myTurn && 'active') },
+    return h('div', { class: classes('seat', 'player', myTurn && 'active', tookTrick && 'took') },
       h('div', { class: 'player-bar' },
         h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT)),
         this.renderPlayerActions(passing),
@@ -519,10 +596,12 @@ export class TableController {
       });
     }
     const playable = myTurn && legal.has(id);
+    const lifted = this.passReview && this.received.has(id);
     return renderCard(card, {
       playable,
       disabled: myTurn && !playable,
       highlight: this.received.has(id),
+      extraClass: lifted ? 'raised' : undefined,
       enchantment: this.run.enchantments[id],
       title: this.received.has(id) ? 'Passed to you this hand' : undefined,
       onClick: playable ? () => void this.playCard(card) : undefined,
@@ -537,6 +616,18 @@ export class TableController {
         h('button', { class: 'ghost small', onclick: () => this.showHint(), title: 'Highlight the cards the AI would pass' }, 'Hint'),
         h('button', { class: 'primary', disabled: this.selectedPass.size !== PASS_COUNT, onclick: () => this.submitPass() },
           `Pass ${this.selectedPass.size}/${PASS_COUNT} ${DIRECTION_LABEL[hand.passDirection]} to ${this.name(target)}`),
+      );
+    }
+    if (this.passReview) {
+      return h('div', { class: 'player-actions' },
+        h('button', {
+          class: 'primary continue',
+          onclick: () => {
+            if (this.endPassReview !== null) {
+              this.endPassReview();
+            }
+          },
+        }, 'Continue'),
       );
     }
     const usable = this.canUseConsumable();
