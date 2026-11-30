@@ -23,3 +23,9 @@ npm run build      # typecheck and production build into dist/
 - `src/ui/` — the web UI (plain DOM and CSS).
 - `sim/` — headless simulation harness.
 - `tests/` — Vitest tests.
+
+## Deploying
+
+`npm start` serves the built `dist/` folder with a small dependency-free Node
+server (`server.js`) on `$PORT`. On Heroku the Node buildpack runs
+`npm run build` during the build, and the `Procfile` starts the server.

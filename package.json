@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "sim": "tsx sim/simulate.ts"
+    "sim": "tsx sim/simulate.ts",
+    "start": "node server.js"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
@@ -17,5 +18,8 @@
     "typescript": "^5.9.3",
     "vite": "^6.4.6",
     "vitest": "^3.2.7"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

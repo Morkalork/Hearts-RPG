@@ -21,6 +21,11 @@
   --card-red: #c2302a;
   --card-black: #1d1f24;
   --cw: clamp(46px, 5.4vw, 82px);
+  /* The player's hand and the trick are the focus, so they get the big cards. */
+  --cw-hand: clamp(86px, 9.4vw, 132px);
+  --cw-trick: clamp(60px, min(7vw, 9.5vh), 104px);
+  /* How strongly the hand curves; narrow screens use a flatter fan. */
+  --fan: 1;
   --radius: 10px;
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
@@ -315,16 +320,18 @@ input {
   align-items: center;
   line-height: 0.95;
   font-weight: 700;
-  font-size: calc(var(--cw) * 0.24);
+  font-size: calc(var(--cw) * 0.3);
+  letter-spacing: -0.06em;
 }
 
 .card .corner .suit {
-  font-size: calc(var(--cw) * 0.2);
+  font-size: calc(var(--cw) * 0.26);
+  letter-spacing: 0;
 }
 
 .card .corner.tl {
-  top: calc(var(--cw) * 0.06);
-  left: calc(var(--cw) * 0.07);
+  top: calc(var(--cw) * 0.05);
+  left: calc(var(--cw) * 0.04);
 }
 
 .card .corner.br {
@@ -426,9 +433,15 @@ input {
   box-shadow: 0 0 0 3px #6fd3ff, 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
+/* Cards you were just passed, lifted out of the hand for a moment. */
+.card.raised {
+  transform: translateY(-30px);
+  box-shadow: 0 0 0 3px #6fd3ff, 0 12px 20px rgba(0, 0, 0, 0.45);
+}
+
+/* Dim without transparency, so overlapping cards never show through. */
 .card.disabled {
-  opacity: 0.45;
-  filter: saturate(0.6);
+  filter: brightness(0.6) saturate(0.6);
 }
 
 .card.known {
@@ -784,6 +797,16 @@ input {
   border-color: #a04a5e;
 }
 
+/* The seat that just took the trick. */
+.seat.opponent.took {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold), 0 0 28px rgba(226, 184, 92, 0.55);
+}
+
+.seat.player.took .hand {
+  filter: drop-shadow(0 0 16px rgba(226, 184, 92, 0.6));
+}
+
 .seat.elite {
   border-color: #9c6bd3;
 }
@@ -941,13 +964,23 @@ input {
   margin-left: -17px;
 }
 
-.trick-area {
+/* The trick sits in the middle of the table, with its caption underneath. */
+.trick-wrap {
   grid-area: trick;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.trick-area {
+  --cw: var(--cw-trick);
   position: relative;
-  width: min(100%, calc(var(--cw) * 5.2));
-  aspect-ratio: 1 / 0.9;
-  justify-self: center;
-  align-self: center;
+  width: calc(var(--cw) * 3.5);
+  height: calc(var(--cw) * 3.2);
+  max-width: 100%;
 }
 
 .trick-slot {
@@ -979,14 +1012,12 @@ input {
 }
 
 .trick-center {
-  position: absolute;
-  inset: 32% 22%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   text-align: center;
-  pointer-events: none;
+  min-height: 2.6rem;
+  max-width: 100%;
 }
 
 .trick-caption {
@@ -1090,15 +1121,39 @@ input {
   font-size: 0.9rem;
 }
 
+/*
+ * The hand: each card sits in a slot that shrinks to fit the width, and the
+ * card overflows its slot to the right, so the hand fans out and overlaps
+ * as much as the screen needs. The last card shows in full.
+ */
 .hand {
+  --cw: var(--cw-hand);
   display: flex;
   justify-content: center;
-  padding-top: 22px;
-  min-height: calc(var(--cw) * 1.4 + 22px);
+  padding: 26px 8px 14px;
+  width: 100%;
+  max-width: calc(var(--cw) * 0.62 * 12 + var(--cw) + 16px);
+  margin: 0 auto;
 }
 
-.hand .card + .card {
-  margin-left: calc(var(--cw) * -0.22);
+.hand-slot {
+  position: relative;
+  flex: 0 1 calc(var(--cw) * 0.62);
+  min-width: 0;
+  height: calc(var(--cw) * 1.4);
+  transform: translateY(calc(var(--arc, 0px) * var(--fan))) rotate(calc(var(--rot, 0deg) * var(--fan)));
+  transform-origin: 50% 100%;
+}
+
+.hand-slot:last-child {
+  flex: none;
+  width: var(--cw);
+}
+
+.hand-slot .card {
+  position: absolute;
+  top: 0;
+  left: 0;
 }
 
 .overlay {
@@ -1415,34 +1470,125 @@ input {
 @media (max-width: 760px) {
   :root {
     --cw: clamp(34px, 9.5vw, 56px);
+    --cw-hand: min(24vw, 112px);
+    --cw-trick: min(14.5vw, 64px);
+    --fan: 0.5;
   }
 
+  .run-header {
+    gap: 0.4rem 0.8rem;
+    padding: 0.4rem 12px;
+  }
+
+  /*
+   * Every opponent keeps their own side of the table, as at a real one:
+   * left and right in narrow columns, across from you at the top.
+   */
   .felt {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto 1fr auto;
+    grid-template-columns: 84px minmax(0, 1fr) 84px;
+    grid-template-rows: auto 1fr auto;
     grid-template-areas:
-      'top top'
-      'left right'
-      'trick trick'
-      'log log';
-    padding: 0.5rem 16px;
-    overflow-y: auto;
+      '. top .'
+      'left trick right'
+      'log log log';
+    gap: 0.35rem;
+    padding: 0.4rem 6px;
+  }
+
+  .seat-top {
+    justify-self: center;
+    width: 100%;
+    max-width: 230px;
+  }
+
+  .seat-left,
+  .seat-right {
+    align-self: center;
   }
 
   .seat.opponent {
     width: 100%;
-    padding: 0.45rem;
-    gap: 0.25rem;
+    padding: 0.35rem;
+    gap: 0.2rem;
+    font-size: 0.75rem;
   }
 
-  .seat-top {
-    max-width: 320px;
+  .seat-left .seat-head,
+  .seat-right .seat-head {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .seat-left .seat-name,
+  .seat-right .seat-name {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .seat-left .seat-tags,
+  .seat-right .seat-tags,
+  .seat-left .quirks,
+  .seat-right .quirks {
+    justify-content: center;
+  }
+
+  .seat-left .score,
+  .seat-right .score {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.1rem;
+    text-align: center;
+  }
+
+  .seat-left .intent,
+  .seat-right .intent {
+    text-align: center;
+  }
+
+  .trick-caption {
+    font-size: 1.02rem;
+    line-height: 1.15;
+  }
+
+  .seat-head {
+    gap: 0.3rem;
+  }
+
+  .seat-name {
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .seat-id {
+    min-width: 0;
   }
 
   .portrait {
-    width: 32px;
-    height: 32px;
-    font-size: 1.3rem;
+    width: 26px;
+    height: 26px;
+    font-size: 1.05rem;
+  }
+
+  .tag,
+  .quirk,
+  .intent {
+    font-size: 0.66rem;
+  }
+
+  .score-track {
+    min-width: 0;
+  }
+
+  .score-text {
+    font-size: 0.75rem;
+  }
+
+  .seat-cards {
+    min-height: 0;
   }
 
   .seat-cards .backs {
@@ -1450,16 +1596,26 @@ input {
   }
 
   .table-log {
-    max-height: 60px;
+    max-height: 2.6em;
+    font-size: 0.72rem;
   }
 
-  .hand .card + .card {
-    margin-left: calc(var(--cw) * -0.45);
+  .seat.player {
+    padding: 0.35rem 6px 0.6rem;
+  }
+
+  .player-bar {
+    gap: 0.4rem;
+    margin-bottom: 0.2rem;
   }
 
   .player-id {
     min-width: 0;
     flex: 1 1 100%;
+  }
+
+  .player-actions {
+    margin-left: 0;
   }
 
   .hp {
