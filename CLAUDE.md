@@ -7,6 +7,11 @@
 - Pushing to `main` deploys to Heroku (app `hearts-rpg`) when automatic
   deploys are enabled in the Heroku dashboard.
 
+## Answers
+
+- End every answer with the user's prompt for that turn, quoted verbatim as
+  a Markdown blockquote.
+
 ## Game rules for the UI
 
 - Never auto-play the player's cards, not even a forced move like the 2 of
