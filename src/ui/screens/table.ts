@@ -462,6 +462,31 @@ export class TableController {
     );
   }
 
+  /** What a seat has taken this hand: a heart counter and, if they have it, the Queen of Spades. */
+  private renderTaken(seat: number): HTMLElement {
+    const taken = this.session.hand.taken[seat];
+    let hearts = 0;
+    let hasQueen = false;
+    for (const t of taken) {
+      if (t.card.suit === 'H') {
+        hearts++;
+      }
+      if (isQueenOfSpades(t.card)) {
+        hasQueen = true;
+      }
+    }
+    const who = seat === PLAYER_SEAT ? 'You have' : `${this.name(seat)} has`;
+    return h('div', { class: 'taken' },
+      h('span', {
+        class: classes('taken-hearts', hearts === 0 && 'none'),
+        title: `${who} taken ${hearts} heart${hearts === 1 ? '' : 's'} this hand.`,
+      }, h('span', { class: 'taken-suit' }, '♥'), h('span', { class: 'taken-count' }, `${hearts}`)),
+      hasQueen
+        ? h('span', { class: 'taken-queen', title: `${who} taken the Queen of Spades this hand.` }, 'Q♠')
+        : null,
+    );
+  }
+
   private renderOpponent(seat: number): HTMLElement {
     const info = this.setup.seats[seat - 1];
     const profile = info.profile;
@@ -487,6 +512,7 @@ export class TableController {
         ),
       ),
       this.scoreBar(seat),
+      this.renderTaken(seat),
       this.renderIntent(seat),
       h('div', { class: 'quirks' },
         personality.quirks.map((q) => {
@@ -566,7 +592,7 @@ export class TableController {
 
     return h('div', { class: classes('seat', 'player', myTurn && 'active', tookTrick && 'took') },
       h('div', { class: 'player-bar' },
-        h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT)),
+        h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT), this.renderTaken(PLAYER_SEAT)),
         this.renderPlayerActions(passing),
       ),
       h('div', { class: classes('hand', passing && 'passing') }, slots),

@@ -901,6 +901,54 @@ input {
   color: var(--red-soft);
 }
 
+/* What a seat has taken this hand: hearts counter and the Queen of Spades. */
+.taken {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+}
+
+.taken-hearts,
+.taken-queen {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  height: 1.6rem;
+  padding: 0 0.45rem;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.taken-hearts {
+  background: var(--card);
+  color: var(--card-red);
+  border: 1px solid var(--card-edge);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.taken-hearts .taken-suit {
+  font-size: 1.05em;
+}
+
+.taken-hearts.none {
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--muted);
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+.taken-queen {
+  background: var(--card);
+  color: var(--card-black);
+  border: 2px solid var(--red);
+  box-shadow: 0 0 0 2px rgba(212, 72, 61, 0.35), 0 0 12px rgba(212, 72, 61, 0.7);
+}
+
 .intent {
   font-size: 0.8rem;
   cursor: help;
@@ -1538,6 +1586,19 @@ input {
   .seat-left .intent,
   .seat-right .intent {
     text-align: center;
+  }
+
+  .seat-left .taken,
+  .seat-right .taken {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .taken-hearts,
+  .taken-queen {
+    height: 1.35rem;
+    padding: 0 0.3rem;
+    font-size: 0.8rem;
   }
 
   .trick-caption {
