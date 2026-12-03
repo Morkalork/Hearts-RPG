@@ -631,8 +631,133 @@ input {
   border: 2px solid rgba(236, 230, 214, 0.3);
 }
 
-.map-node:disabled {
-  opacity: 0.55;
+.map-node.locked {
+  opacity: 0.6;
+  cursor: help;
+}
+
+.map-node.selected {
+  opacity: 1;
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+  z-index: 2;
+}
+
+.map-node-label {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+
+.map-info {
+  position: sticky;
+  bottom: 8px;
+  z-index: 5;
+  margin-top: 0.7rem;
+  background: var(--panel);
+  border: 1px solid var(--gold-dark);
+  border-radius: 14px;
+  padding: 0.8rem 0.9rem;
+  box-shadow: var(--shadow);
+}
+
+.map-info.empty {
+  border-color: var(--line);
+  padding: 0.6rem 0.9rem;
+}
+
+.map-info-empty {
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.map-info-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.map-info-icon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  background: #10251b;
+  border: 2px solid var(--gold);
+}
+
+.map-info-icon.node-table {
+  color: var(--red-soft);
+}
+
+.map-info-icon.node-elite {
+  border-color: #9c6bd3;
+}
+
+.map-info-icon.node-boss {
+  border-color: #a04a5e;
+}
+
+.map-info-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-info-name {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.map-info-status {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.map-info-status.status-open {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.map-info-status.status-here {
+  color: var(--good);
+}
+
+.map-info-close {
+  flex: 0 0 auto;
+}
+
+.map-info-summary {
+  margin: 0.6rem 0 0.3rem;
+}
+
+.map-info-details {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.map-info-details li {
+  margin: 0.15rem 0;
+}
+
+.map-info-go {
+  margin-top: 0.7rem;
+  width: 100%;
 }
 
 .map-node.node-table .map-node-icon {
@@ -670,7 +795,7 @@ input {
 .map-hint {
   text-align: center;
   color: var(--muted);
-  margin-top: 0.6rem;
+  margin: 0 0 0.6rem;
 }
 
 @keyframes pulse {
