@@ -28,6 +28,9 @@ import { SPEED_TIMINGS, Speed } from '../settings';
 import type { App } from '../app';
 import { runHeader } from './common';
 
+/** Pause before the hand result totals start counting, in milliseconds. */
+const COUNT_UP_DELAY = 350;
+
 const SEAT_POSITIONS = ['bottom', 'left', 'top', 'right'] as const;
 const DIRECTION_LABEL = { left: 'left', right: 'right', across: 'across', hold: 'hold' } as const;
 
@@ -50,6 +53,8 @@ export class TableController {
   private endPassReview: (() => void) | null = null;
   private autoFinishing = false;
   private handResult: HandResult | null = null;
+  /** When the current hand result was first shown, so the count-up survives re-renders. */
+  private resultShownAt: number | null = null;
   private log: string[] = [];
 
   constructor(app: App, run: RunState, nodeId: string) {
@@ -303,6 +308,7 @@ export class TableController {
 
   private nextHand(): void {
     this.handResult = null;
+    this.resultShownAt = null;
     this.session.nextHand();
     this.received.clear();
     this.lastPlay = null;
@@ -676,13 +682,65 @@ export class TableController {
     );
   }
 
+  /** Milliseconds per counted point, or 0 when the totals should just appear. */
+  private countUpTick(): number {
+    if (this.app.settings.speed === 'instant') {
+      return 0;
+    }
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return 0;
+    }
+    return this.app.settings.speed === 'fast' ? 25 : 55;
+  }
+
+  /** Ticks the Total column from the pre-hand totals to the new ones, one point at a time. */
+  private animateTotals(cells: HTMLElement[], result: HandResult): void {
+    const totals = this.session.table.scores;
+    const tick = this.countUpTick();
+    if (this.resultShownAt === null) {
+      this.resultShownAt = performance.now();
+    }
+    const startedAt = this.resultShownAt + COUNT_UP_DELAY;
+    const update = (now: number): boolean => {
+      const steps = tick === 0 ? Infinity : Math.max(0, Math.floor((now - startedAt) / tick));
+      let done = true;
+      cells.forEach((cell, seat) => {
+        const points = result.points[seat];
+        const counted = Math.min(Math.abs(points), steps);
+        const shown = totals[seat] - points + Math.sign(points) * counted;
+        const counting = counted < Math.abs(points);
+        if (counting) {
+          done = false;
+        }
+        cell.textContent = String(shown);
+        cell.classList.toggle('counting', counting && steps > 0);
+      });
+      return done;
+    };
+    if (update(performance.now())) {
+      return;
+    }
+    const frame = (now: number): void => {
+      // A re-render replaces the cells; the new render starts its own loop.
+      if (!cells[0].isConnected) {
+        return;
+      }
+      if (!update(now)) {
+        requestAnimationFrame(frame);
+      }
+    };
+    requestAnimationFrame(frame);
+  }
+
   private renderHandResult(result: HandResult): HTMLElement {
     const finished = this.session.finished;
+    const totalCells = [0, 1, 2, 3].map(() => h('td', { class: 'num strong' }));
     const rows = [0, 1, 2, 3].map((seat) => h('tr', { class: seat === PLAYER_SEAT ? 'you' : '' },
       h('td', {}, this.name(seat)),
       h('td', { class: 'num' }, `${result.points[seat] > 0 ? '+' : ''}${result.points[seat]}`),
-      h('td', { class: 'num strong' }, String(this.session.table.scores[seat])),
+      totalCells[seat],
     ));
+    this.animateTotals(totalCells, result);
     let headline = `Hand ${result.handNumber + 1} done`;
     if (result.moonShooter !== null) {
       headline = `🌕 ${this.name(result.moonShooter)} shot the moon!`;
