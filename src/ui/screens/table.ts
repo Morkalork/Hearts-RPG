@@ -125,9 +125,13 @@ export class TableController {
   }
 
   private async step(card: Card | null): Promise<void> {
+    const wasBroken = this.session.hand.heartsBroken;
     const { event, reveal } = this.session.step(card);
     this.lastPlay = { seat: event.seat, id: cardId(event.card) };
     this.logReveal(reveal);
+    if (!wasBroken && this.session.hand.heartsBroken) {
+      await this.announceHeartsBroken(event.seat, event.card);
+    }
     if (event.trickComplete) {
       const tricks = this.session.hand.completedTricks;
       const trick = tricks[tricks.length - 1];
@@ -145,6 +149,49 @@ export class TableController {
       this.lastPlay = null;
     }
     this.app.render();
+  }
+
+  /**
+   * Makes sure the player notices the first heart of the hand: a log line, a
+   * banner over the table and a short pause before play goes on.
+   */
+  private async announceHeartsBroken(seat: number, card: Card): Promise<void> {
+    const who = seat === PLAYER_SEAT ? 'You broke hearts' : `${this.name(seat)} broke hearts`;
+    this.addLog(`💔 Hearts are broken! ${who} with the ${cardLabel(card)}.`);
+    this.app.render();
+    const duration = this.autoFinishing ? 0 : this.timing.heartsBroken;
+    if (duration <= 0) {
+      return;
+    }
+    this.showHeartsBrokenBanner(`${who} with the ${cardLabel(card)}`, duration);
+    await delay(duration);
+  }
+
+  /**
+   * The banner lives outside the re-rendered screen, so it is not rebuilt
+   * (and its animation restarted) every time the table renders.
+   */
+  private showHeartsBrokenBanner(who: string, duration: number): void {
+    for (const old of document.querySelectorAll('.hearts-broken-banner')) {
+      old.remove();
+    }
+    const banner = h('div', { class: 'hearts-broken-banner', role: 'status', style: `--banner-ms:${duration}ms` },
+      h('div', { class: 'hearts-broken-icon' }, '💔'),
+      h('div', { class: 'hearts-broken-text' },
+        h('strong', {}, 'Hearts are broken'),
+        h('span', {}, who),
+      ),
+    );
+    const area = this.app.root.querySelector<HTMLElement>('.trick-area');
+    if (area !== null) {
+      const box = area.getBoundingClientRect();
+      banner.style.left = `${box.left + box.width / 2}px`;
+      banner.style.top = `${box.top + box.height / 2}px`;
+    }
+    document.body.append(banner);
+    window.setTimeout(() => {
+      banner.remove();
+    }, duration + 400);
   }
 
   /** Slides the cards of the finished trick over to the seat that took it. */

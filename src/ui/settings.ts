@@ -17,13 +17,16 @@ export interface Timings {
   collect: number;
   /** How long the cards you received stay lifted after passing. */
   passReview: number;
+  /** How long play pauses on the "Hearts are broken" banner. */
+  heartsBroken: number;
 }
 
 export const SPEED_TIMINGS: Record<Speed, Timings> = {
-  normal: { play: 420, trick: 650, collect: 420, passReview: 2200 },
-  fast: { play: 140, trick: 260, collect: 260, passReview: 1300 },
-  // Even at instant speed you get a moment to see what you were passed.
-  instant: { play: 0, trick: 0, collect: 0, passReview: 900 },
+  normal: { play: 420, trick: 650, collect: 420, passReview: 2200, heartsBroken: 1600 },
+  fast: { play: 140, trick: 260, collect: 260, passReview: 1300, heartsBroken: 1100 },
+  // Even at instant speed you get a moment to see what you were passed, and
+  // to notice that hearts are broken.
+  instant: { play: 0, trick: 0, collect: 0, passReview: 900, heartsBroken: 900 },
 };
 
 export function loadSettings(): Settings {

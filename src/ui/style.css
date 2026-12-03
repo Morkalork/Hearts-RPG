@@ -1812,3 +1812,76 @@ input {
     grid-template-columns: repeat(7, max-content);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* "Hearts are broken" banner, shown over the trick area              */
+/* ------------------------------------------------------------------ */
+
+.hearts-broken-banner {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.75rem 1.2rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #7a1c1c, #b8322b);
+  border: 2px solid var(--red-soft);
+  color: #fff;
+  box-shadow: 0 0 0 4px rgba(212, 72, 61, 0.3), 0 12px 32px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: hearts-broken var(--banner-ms, 1600ms) ease-out forwards;
+}
+
+.hearts-broken-icon {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.hearts-broken-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.hearts-broken-text strong {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 1.45rem;
+}
+
+.hearts-broken-text span {
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+@keyframes hearts-broken {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+  22% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hearts-broken-banner {
+    animation: none;
+  }
+}
