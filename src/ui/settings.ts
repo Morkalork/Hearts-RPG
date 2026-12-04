@@ -17,7 +17,7 @@ export interface Timings {
   collect: number;
   /** How long the cards you received stay lifted after passing. */
   passReview: number;
-  /** How long play pauses on the "Hearts are broken" banner. */
+  /** How long the "Hearts are broken" banner shows. A finished trick stays on the table until it is gone. */
   heartsBroken: number;
 }
 

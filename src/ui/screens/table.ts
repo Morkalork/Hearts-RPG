@@ -56,6 +56,8 @@ export class TableController {
   /** When the current hand result was first shown, so the count-up survives re-renders. */
   private resultShownAt: number | null = null;
   private log: string[] = [];
+  /** When the "Hearts are broken" banner disappears (performance.now() time), or 0. */
+  private bannerUntil = 0;
 
   constructor(app: App, run: RunState, nodeId: string) {
     this.app = app;
@@ -130,7 +132,7 @@ export class TableController {
     this.lastPlay = { seat: event.seat, id: cardId(event.card) };
     this.logReveal(reveal);
     if (!wasBroken && this.session.hand.heartsBroken) {
-      await this.announceHeartsBroken(event.seat, event.card);
+      this.announceHeartsBroken(event.seat, event.card);
     }
     if (event.trickComplete) {
       const tricks = this.session.hand.completedTricks;
@@ -143,6 +145,7 @@ export class TableController {
         await this.collectTrick(trick.winner, Math.min(150, this.timing.collect));
       } else {
         await delay(this.timing.trick);
+        await this.waitForBanner();
         await this.collectTrick(trick.winner, this.timing.collect);
       }
       this.displayTrick = null;
@@ -152,19 +155,31 @@ export class TableController {
   }
 
   /**
-   * Makes sure the player notices the first heart of the hand: a log line, a
-   * banner over the table and a short pause before play goes on.
+   * Makes sure the player notices the first heart of the hand: a log line and
+   * a banner over the table. Play carries on underneath, but a finished trick
+   * stays on the table until the banner is gone (see waitForBanner).
    */
-  private async announceHeartsBroken(seat: number, card: Card): Promise<void> {
+  private announceHeartsBroken(seat: number, card: Card): void {
     const who = seat === PLAYER_SEAT ? 'You broke hearts' : `${this.name(seat)} broke hearts`;
     this.addLog(`💔 Hearts are broken! ${who} with the ${cardLabel(card)}.`);
-    this.app.render();
     const duration = this.autoFinishing ? 0 : this.timing.heartsBroken;
     if (duration <= 0) {
       return;
     }
+    this.bannerUntil = performance.now() + duration;
     this.showHeartsBrokenBanner(`${who} with the ${cardLabel(card)}`, duration);
-    await delay(duration);
+  }
+
+  /**
+   * The banner covers the trick, so a finished trick is not collected while it
+   * shows. Once it is gone, the cards stay a moment longer so you can see them.
+   */
+  private async waitForBanner(): Promise<void> {
+    const remaining = this.bannerUntil - performance.now();
+    if (remaining <= 0) {
+      return;
+    }
+    await delay(remaining + Math.max(500, this.timing.trick));
   }
 
   /**
