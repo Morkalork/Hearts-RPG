@@ -740,9 +740,16 @@ export class TableController {
     return this.app.settings.speed === 'fast' ? 25 : 55;
   }
 
-  /** Ticks the Total column from the pre-hand totals to the new ones, one point at a time. */
-  private animateTotals(cells: HTMLElement[], result: HandResult): void {
+  /**
+   * Ticks the totals from the pre-hand scores to the new ones, one point at a
+   * time. The rows are kept in standings order while they count, so when one
+   * seat passes another their rows slide past each other.
+   */
+  private animateTotals(rows: ResultRow[], result: HandResult, list: HTMLElement): void {
     const totals = this.session.table.scores;
+    const before = totals.map((total, seat) => total - result.points[seat]);
+    // On the first hand everyone starts tied on 0, so there is no movement to show.
+    const showMovement = before.some((total) => total !== 0);
     const tick = this.countUpTick();
     if (this.resultShownAt === null) {
       this.resultShownAt = performance.now();
@@ -750,26 +757,53 @@ export class TableController {
     const startedAt = this.resultShownAt + COUNT_UP_DELAY;
     const update = (now: number): boolean => {
       const steps = tick === 0 ? Infinity : Math.max(0, Math.floor((now - startedAt) / tick));
+      const shown: number[] = [];
       let done = true;
-      cells.forEach((cell, seat) => {
-        const points = result.points[seat];
+      for (const row of rows) {
+        const points = result.points[row.seat];
         const counted = Math.min(Math.abs(points), steps);
-        const shown = totals[seat] - points + Math.sign(points) * counted;
         const counting = counted < Math.abs(points);
         if (counting) {
           done = false;
         }
-        cell.textContent = String(shown);
-        cell.classList.toggle('counting', counting && steps > 0);
-      });
+        shown[row.seat] = before[row.seat] + Math.sign(points) * counted;
+        row.total.textContent = String(shown[row.seat]);
+        row.total.classList.toggle('counting', counting && steps > 0);
+      }
+      const order = standingsOrder(shown, totals, before);
+      for (const row of rows) {
+        const slot = order.indexOf(row.seat);
+        const previous = row.el.dataset.slot;
+        if (previous !== undefined && Number(previous) !== slot) {
+          this.flashMove(row.el, slot < Number(previous) ? 'rising' : 'falling');
+        }
+        row.el.dataset.slot = String(slot);
+        row.el.style.setProperty('--slot', String(slot));
+        const place = placeOf(shown, row.seat);
+        row.place.replaceChildren(ordinal(place));
+        if (done && showMovement) {
+          const placeBefore = placeOf(before, row.seat);
+          if (place < placeBefore) {
+            row.place.append(h('span', { class: 'move up', title: `Up from ${ordinal(placeBefore)}` }, '▲'));
+          } else if (place > placeBefore) {
+            row.place.append(h('span', { class: 'move down', title: `Down from ${ordinal(placeBefore)}` }, '▼'));
+          }
+        }
+      }
       return done;
     };
-    if (update(performance.now())) {
+    // The first placement happens without a transition, so a re-render in the
+    // middle of the count does not make the rows jump.
+    const finished = update(performance.now());
+    requestAnimationFrame(() => {
+      list.classList.add('animated');
+    });
+    if (finished) {
       return;
     }
     const frame = (now: number): void => {
-      // A re-render replaces the cells; the new render starts its own loop.
-      if (!cells[0].isConnected) {
+      // A re-render replaces the rows; the new render starts its own loop.
+      if (!list.isConnected) {
         return;
       }
       if (!update(now)) {
@@ -779,15 +813,33 @@ export class TableController {
     requestAnimationFrame(frame);
   }
 
+  /** Briefly marks a row that just changed place. */
+  private flashMove(row: HTMLElement, direction: 'rising' | 'falling'): void {
+    row.classList.remove('rising', 'falling');
+    // Restart the highlight if the row moves again before it has faded.
+    void row.offsetWidth;
+    row.classList.add(direction);
+    window.setTimeout(() => {
+      row.classList.remove(direction);
+    }, 700);
+  }
+
   private renderHandResult(result: HandResult): HTMLElement {
     const finished = this.session.finished;
-    const totalCells = [0, 1, 2, 3].map(() => h('td', { class: 'num strong' }));
-    const rows = [0, 1, 2, 3].map((seat) => h('tr', { class: seat === PLAYER_SEAT ? 'you' : '' },
-      h('td', {}, this.name(seat)),
-      h('td', { class: 'num' }, `${result.points[seat] > 0 ? '+' : ''}${result.points[seat]}`),
-      totalCells[seat],
-    ));
-    this.animateTotals(totalCells, result);
+    const rows: ResultRow[] = [0, 1, 2, 3].map((seat) => {
+      const place = h('span', { class: 'result-place' });
+      const total = h('span', { class: 'result-total' });
+      const points = result.points[seat];
+      const el = h('div', { class: classes('result-row', seat === PLAYER_SEAT && 'you') },
+        place,
+        h('span', { class: 'result-name' }, this.name(seat)),
+        h('span', { class: 'result-hand' }, `${points > 0 ? '+' : ''}${points}`),
+        total,
+      );
+      return { seat, el, place, total };
+    });
+    const list = h('div', { class: 'result-rows' }, rows.map((row) => row.el));
+    this.animateTotals(rows, result, list);
     let headline = `Hand ${result.handNumber + 1} done`;
     if (result.moonShooter !== null) {
       headline = `🌕 ${this.name(result.moonShooter)} shot the moon!`;
@@ -799,9 +851,14 @@ export class TableController {
     const damage = Math.max(0, this.session.table.scores[PLAYER_SEAT]);
     return h('div', { class: 'hand-result' },
       h('h2', {}, headline),
-      h('table', { class: 'result-table' },
-        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'num' }, 'Hand'), h('th', { class: 'num' }, 'Total'))),
-        h('tbody', {}, rows),
+      h('div', { class: 'result-standings' },
+        h('div', { class: 'result-row result-head' },
+          h('span', { class: 'result-place' }, 'Place'),
+          h('span', { class: 'result-name' }, ''),
+          h('span', { class: 'result-hand' }, 'Hand'),
+          h('span', { class: 'result-total' }, 'Total'),
+        ),
+        list,
       ),
       finished
         ? h('p', {}, `You take ${damage} damage.`)
@@ -854,4 +911,42 @@ export class TableController {
       this.handResult !== null ? h('div', { class: 'overlay' }, this.renderHandResult(this.handResult)) : null,
     );
   }
+}
+
+/** One row of the hand result standings. */
+interface ResultRow {
+  seat: number;
+  el: HTMLElement;
+  place: HTMLElement;
+  total: HTMLElement;
+}
+
+/**
+ * Seats from best (lowest score) to worst. Tied seats are ordered by where they
+ * will end up after the count, then by their order before the hand, so tied
+ * rows start out in place and only move when someone really passes another.
+ */
+function standingsOrder(scores: readonly number[], final: readonly number[], before: readonly number[]): number[] {
+  return [0, 1, 2, 3].sort((a, b) => {
+    if (scores[a] !== scores[b]) {
+      return scores[a] - scores[b];
+    }
+    if (final[a] !== final[b]) {
+      return final[a] - final[b];
+    }
+    if (before[a] !== before[b]) {
+      return before[a] - before[b];
+    }
+    return a - b;
+  });
+}
+
+/** Place at the table; tied seats share the better place. */
+function placeOf(scores: readonly number[], seat: number): number {
+  return 1 + scores.filter((score) => score < scores[seat]).length;
+}
+
+function ordinal(place: number): string {
+  const suffixes: Record<number, string> = { 1: 'st', 2: 'nd', 3: 'rd' };
+  return `${place}${suffixes[place] ?? 'th'}`;
 }
