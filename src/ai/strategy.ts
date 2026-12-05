@@ -51,13 +51,13 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   hoarder: {
     id: 'hoarder',
     name: 'Hoarder',
-    description: 'Never breaks hearts if it can help it, and holds high cards too long.',
+    description: 'Clings to its hearts: never passes them and avoids breaking hearts. Holds high cards too long.',
     moonThreshold: 99,
   },
   coward: {
     id: 'coward',
     name: 'Coward',
-    description: 'Gets rid of the Queen of Spades at the first chance, even badly.',
+    description: 'Wants the Queen of Spades gone: passes it, and throws it in whenever someone else might still take it.',
     moonThreshold: 99,
   },
   bully: {
@@ -148,7 +148,10 @@ function passDanger(card: Card, hand: readonly Card[]): number {
     return 20 + card.rank * 2.5;
   }
   let score = card.rank * 3;
-  if (counts[card.suit] <= 3) {
+  if (counts[card.suit] <= 2) {
+    // Passing this empties or nearly empties the suit: a void to discard into.
+    score += 25;
+  } else if (counts[card.suit] <= 3) {
     score += 12;
   }
   if (cardId(card) === '2C') {
@@ -159,22 +162,41 @@ function passDanger(card: Card, hand: readonly Card[]): number {
 
 function rankForPass(passable: readonly Card[], hand: readonly Card[], personality: Personality): Card[] {
   const shooting = moonPotential(hand) >= ARCHETYPES[personality.archetype].moonThreshold;
-  const scored = passable.map((card) => {
-    let score = passDanger(card, hand);
+  const score = (card: Card, remaining: readonly Card[]): number => {
+    let value = passDanger(card, remaining);
     if (shooting) {
       // Keep the high cards, get rid of the low ones.
-      score = (15 - card.rank) * 3 + (card.suit === 'H' ? -20 : 0);
+      value = (15 - card.rank) * 3 + (card.suit === 'H' ? -20 : 0);
     } else if (personality.archetype === 'hoarder') {
-      score = 15 - card.rank + (cardId(card) === 'QS' ? 30 : 0);
+      if (card.suit === 'H') {
+        value -= 200;
+      }
     } else if (personality.archetype === 'coward') {
       if (card.suit === 'S' && card.rank >= 12) {
-        score += 200;
+        value += 200;
       }
     }
-    return { card, score };
-  });
-  scored.sort((a, b) => b.score - a.score);
-  return scored.map((s) => s.card);
+    return value;
+  };
+  // Picked one at a time, so emptying a short suit counts once the first cards of it are gone.
+  const ranked: Card[] = [];
+  let pool = [...passable];
+  let remaining = [...hand];
+  while (pool.length > 0) {
+    let best = pool[0];
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const card of pool) {
+      const value = score(card, remaining);
+      if (value > bestScore) {
+        bestScore = value;
+        best = card;
+      }
+    }
+    ranked.push(best);
+    pool = pool.filter((c) => c !== best);
+    remaining = remaining.filter((c) => cardId(c) !== cardId(best));
+  }
+  return ranked;
 }
 
 export function decidePass(
@@ -319,7 +341,8 @@ function lead(view: SeatView, personality: Personality): Card {
   const legal = view.legal;
   if (personality.archetype === 'coward') {
     const queen = legal.find((c) => cardId(c) === 'QS');
-    if (queen !== undefined) {
+    const someoneCanCover = unseenInSuit(view, 'S').some((c) => c.rank > 12);
+    if (queen !== undefined && someoneCanCover) {
       return queen;
     }
   }
@@ -342,7 +365,9 @@ function lead(view: SeatView, personality: Personality): Card {
       if (cardId(card) === 'QS') {
         risk += 40;
       } else if (queenOut(view) && !hasQueen && card.rank < 12) {
-        risk -= 4;
+        // Fishing for the Queen: safe while we hold nothing that could catch her.
+        const exposed = holds(view, 'KS') || holds(view, 'AS');
+        risk -= exposed ? 2 : 8;
       } else if (queenOut(view) && !hasQueen && card.rank > 12) {
         risk += 40;
       } else if (hasQueen) {
@@ -356,8 +381,8 @@ function lead(view: SeatView, personality: Personality): Card {
     if (voidOpponents > 0) {
       risk += higher === 0 ? 15 : 4 * voidOpponents;
     }
-    if (personality.archetype === 'hoarder') {
-      risk = card.rank + (card.suit === 'H' ? 20 : 0);
+    if (personality.archetype === 'hoarder' && card.suit === 'H') {
+      risk += 20;
     }
     if (risk < bestRisk) {
       bestRisk = risk;
@@ -377,7 +402,8 @@ function follow(view: SeatView, personality: Personality): Card {
   let pool = view.legal;
   const queen = pool.find((c) => cardId(c) === 'QS');
   if (queen !== undefined) {
-    if (personality.archetype === 'coward') {
+    const laterCanCover = !last && unseenInSuit(view, 'S').some((c) => c.rank > 12);
+    if (personality.archetype === 'coward' && laterCanCover) {
       return queen;
     }
     if (winning.rank > 12) {
@@ -450,7 +476,7 @@ function discard(view: SeatView, personality: Personality, intent: Intent): Card
     if (personality.archetype === 'hoarder') {
       const nonHearts = legal.filter((c) => c.suit !== 'H');
       if (nonHearts.length > 0) {
-        return lowest(nonHearts);
+        return highestWeighted(nonHearts, counts);
       }
     }
     if (hearts.length > 0) {

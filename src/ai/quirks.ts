@@ -58,10 +58,10 @@ export const QUIRKS: Record<QuirkId, QuirkDef> = {
   spadeShedder: {
     id: 'spadeShedder',
     name: 'Spade Shedder',
-    description: 'Always passes their two highest spades.',
+    description: 'Always passes their high spades (Jack and up).',
     pass(helpers) {
-      const spades = helpers.passable.filter((c) => c.suit === 'S').sort((a, b) => b.rank - a.rank);
-      if (spades.length < 2) {
+      const spades = helpers.passable.filter((c) => c.suit === 'S' && c.rank >= 11).sort((a, b) => b.rank - a.rank);
+      if (spades.length === 0) {
         return null;
       }
       return fillPass(spades.slice(0, 2), helpers);
@@ -70,13 +70,17 @@ export const QUIRKS: Record<QuirkId, QuirkDef> = {
   heartDumper: {
     id: 'heartDumper',
     name: 'Heart Dumper',
-    description: 'Passes their highest hearts, whatever else they hold.',
+    description: 'Passes their high hearts (10 and up).',
     pass(helpers) {
-      const hearts = helpers.passable.filter((c) => c.suit === 'H').sort((a, b) => b.rank - a.rank);
+      const hearts = helpers.passable.filter((c) => c.suit === 'H' && c.rank >= 10).sort((a, b) => b.rank - a.rank);
       if (hearts.length === 0) {
         return null;
       }
-      return fillPass(hearts.slice(0, PASS_COUNT), helpers);
+      // Still gets rid of a dangerous spade first if that was the plan.
+      const first = helpers.ranked[0];
+      const keepFirst = first !== undefined && first.suit === 'S' && first.rank >= 12;
+      const chosen = keepFirst ? [first, ...hearts.slice(0, 2)] : hearts.slice(0, 2);
+      return fillPass(chosen, helpers);
     },
   },
   queenKeeper: {
@@ -100,7 +104,9 @@ export const QUIRKS: Record<QuirkId, QuirkDef> = {
         return null;
       }
       const counts = suitCounts(view.legal);
-      const suits = (['C', 'D', 'S', 'H'] as const).filter((s) => counts[s] > 0);
+      // Never from spades while holding a high spade, and hearts only as a last resort.
+      const highSpade = view.myHand.some((c) => c.suit === 'S' && c.rank >= 12);
+      const suits = (['C', 'D', 'S'] as const).filter((s) => counts[s] > 0 && !(s === 'S' && highSpade));
       if (suits.length < 2) {
         return null;
       }
@@ -131,12 +137,14 @@ export const QUIRKS: Record<QuirkId, QuirkDef> = {
   highOpener: {
     id: 'highOpener',
     name: 'High Opener',
-    description: 'Leads their highest club or diamond early in a hand.',
+    description: 'Cashes a high club or diamond (Queen and up) early in a hand.',
     play(view) {
       if (!isLeading(view) || view.completedTricks.length === 0 || view.completedTricks.length > 4) {
         return null;
       }
-      const minors = view.legal.filter((c) => c.suit === 'C' || c.suit === 'D');
+      // Only while nobody has shown a void in the suit, so it is not handing out points.
+      const someoneVoid = (suit: 'C' | 'D') => view.voids.some((v, seat) => seat !== view.seat && v[suit]);
+      const minors = view.legal.filter((c) => (c.suit === 'C' || c.suit === 'D') && c.rank >= 12 && !someoneVoid(c.suit));
       if (minors.length === 0) {
         return null;
       }
@@ -180,9 +188,12 @@ export const QUIRKS: Record<QuirkId, QuirkDef> = {
   showboat: {
     id: 'showboat',
     name: 'Showboat',
-    description: 'Plays their highest card when last to a trick, points or not.',
+    description: 'Plays their highest card when last to a trick with no points in it.',
     play(view) {
       if (view.trick.plays.length !== 3 || isDiscarding(view)) {
+        return null;
+      }
+      if (view.trick.plays.some((p) => isPoint(p.card))) {
         return null;
       }
       const pool = view.legal.filter((c) => cardId(c) !== 'QS');

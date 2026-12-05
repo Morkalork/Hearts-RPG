@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decidePass, decidePlay, decideIntent, simulateTable } from '../src/ai';
-import { Rng, Rules, cardId, createHand, dealHand, legalPlays, playCard, submitPass } from '../src/engine';
+import { ALL_ARCHETYPES, ALL_QUIRKS, Personality, decidePass, decidePlay, decideIntent, simulateTable } from '../src/ai';
+import { Rng, Rules, cardId, createHand, dealHand, legalPlays, playCard, scoreHand, submitPass } from '../src/engine';
 import { ALL_RELICS, relicModifiers } from '../src/content/relics';
 import { ALL_BOSSES, BOSSES } from '../src/content/bosses';
 import { randomPersonalities } from './helpers';
@@ -56,4 +56,46 @@ describe('AI', () => {
       }
     }
   });
+
+  /** Average points per hand for `test`, rotated through every seat, against three plain counters. */
+  function pointsAgainstCounters(test: Personality | 'random', deals: number): number {
+    const counter: Personality = { archetype: 'counter', quirks: [] };
+    const rng = new Rng(5);
+    let total = 0;
+    for (let deal = 0; deal < deals; deal++) {
+      const seat = deal % 4;
+      const rules = new Rules();
+      let hand = createHand(deal % 4, dealHand(700 + deal, deal % 4), [0, 0, 0, 0], true);
+      const personalityOf = (s: number): Personality => (s === seat && test !== 'random' ? test : counter);
+      for (let s = 0; s < 4 && hand.phase === 'passing'; s++) {
+        const cards = s === seat && test === 'random'
+          ? rng.sample(hand.hands[s], 3)
+          : decidePass(hand, s, rules, personalityOf(s)).cards;
+        hand = submitPass(hand, s, cards, rules);
+      }
+      const intents = [0, 1, 2, 3].map((s) => decideIntent(hand, s, personalityOf(s), 100));
+      while (hand.phase === 'playing') {
+        const s = hand.turn;
+        const card = s === seat && test === 'random'
+          ? rng.pick(legalPlays(hand, s, rules))
+          : decidePlay(hand, s, rules, personalityOf(s), intents[s], 100).card;
+        hand = playCard(hand, s, card, rules);
+      }
+      total += scoreHand(hand, rules).points[seat];
+    }
+    return total / deals;
+  }
+
+  it('plays every archetype and habit competently, far better than random play', () => {
+    const deals = 400;
+    const random = pointsAgainstCounters('random', deals);
+    const counter = pointsAgainstCounters({ archetype: 'counter', quirks: [] }, deals);
+    expect(random).toBeGreaterThan(counter + 5);
+    for (const archetype of ALL_ARCHETYPES) {
+      expect(pointsAgainstCounters({ archetype, quirks: [] }, deals)).toBeLessThan(counter + 2.5);
+    }
+    for (const quirk of ALL_QUIRKS) {
+      expect(pointsAgainstCounters({ archetype: 'counter', quirks: [quirk] }, deals)).toBeLessThan(counter + 2);
+    }
+  }, 30_000);
 });
