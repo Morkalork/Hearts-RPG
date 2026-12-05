@@ -1738,7 +1738,7 @@ input {
     grid-template-columns: 84px minmax(0, 1fr) 84px;
     grid-template-rows: auto 1fr auto;
     grid-template-areas:
-      '. top .'
+      'left top right'
       'left trick right'
       'log log log';
     gap: 0.35rem;
@@ -1751,9 +1751,16 @@ input {
     max-width: 230px;
   }
 
+  /*
+   * The side seats are tall and narrow, so they start at the top of the felt,
+   * level with the seat across from you, rather than being centred, which
+   * pushed them down under your hand.
+   */
   .seat-left,
   .seat-right {
-    align-self: center;
+    align-self: start;
+    max-height: 100%;
+    overflow: hidden;
   }
 
   .seat.opponent {
