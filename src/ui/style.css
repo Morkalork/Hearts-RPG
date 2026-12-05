@@ -268,8 +268,78 @@ input {
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 0.1rem 0.55rem 0.1rem 0.35rem;
+  min-height: 32px;
+  font: inherit;
   font-size: 0.8rem;
-  cursor: help;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* What a relic does, opened by tapping its chip in the header. */
+.relic-popover {
+  position: fixed;
+  z-index: 60;
+  width: min(280px, calc(100vw - 16px));
+  padding: 0.7rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--gold-dark);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+.relic-popover::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: calc(var(--arrow-x, 50%) - 6px);
+  width: 12px;
+  height: 12px;
+  background: var(--panel);
+  border-left: 1px solid var(--gold-dark);
+  border-top: 1px solid var(--gold-dark);
+  transform: rotate(45deg);
+}
+
+.relic-popover.above::before {
+  top: auto;
+  bottom: -7px;
+  transform: rotate(225deg);
+}
+
+.relic-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1rem;
+}
+
+.relic-popover-icon {
+  font-size: 1.3rem;
+}
+
+.relic-popover-tag {
+  margin-left: auto;
+  font-size: 0.7rem;
+  color: var(--gold);
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+}
+
+.relic-popover-text {
+  margin: 0.4rem 0 0;
+}
+
+.relic-popover-upgrade {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.relic-popover-upgrade span {
+  color: var(--gold);
 }
 
 .relic-chip.upgraded {

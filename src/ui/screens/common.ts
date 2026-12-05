@@ -25,12 +25,97 @@ export function hpBar(hp: number, maxHp: number, projected: number | null = null
 
 export function relicChip(relic: OwnedRelic): HTMLElement {
   const def = RELICS[relic.id];
-  return h(
-    'div',
-    { class: classes('relic-chip', relic.upgraded && 'upgraded'), title: `${def.name}${relic.upgraded ? '+' : ''}: ${relicDescription(relic)}` },
+  const name = `${def.name}${relic.upgraded ? '+' : ''}`;
+  const chip = h(
+    'button',
+    {
+      type: 'button',
+      class: classes('relic-chip', relic.upgraded && 'upgraded'),
+      title: `${name}: ${relicDescription(relic)}`,
+      'aria-label': `${name}. Show what it does.`,
+      'aria-haspopup': 'dialog',
+    },
     h('span', { class: 'relic-icon' }, def.icon),
-    h('span', { class: 'relic-name' }, `${def.name}${relic.upgraded ? '+' : ''}`),
+    h('span', { class: 'relic-name' }, name),
   );
+  chip.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleRelicPopover(relic, chip);
+  });
+  return chip;
+}
+
+/** The open relic popover, if any. It lives on <body>, so re-renders of the screen leave it alone. */
+let openPopover: { relicId: string; el: HTMLElement; close: () => void } | null = null;
+
+function closeRelicPopover(): void {
+  if (openPopover !== null) {
+    openPopover.close();
+  }
+}
+
+/** Shows what a relic does in a small popover under its chip. Tapping the same relic again closes it. */
+function toggleRelicPopover(relic: OwnedRelic, chip: HTMLElement): void {
+  const wasOpen = openPopover !== null && openPopover.relicId === relic.id;
+  closeRelicPopover();
+  if (wasOpen) {
+    return;
+  }
+  const def = RELICS[relic.id];
+  const popover = h('div', { class: 'relic-popover', role: 'dialog', 'aria-label': def.name },
+    h('div', { class: 'relic-popover-head' },
+      h('span', { class: 'relic-popover-icon' }, def.icon),
+      h('strong', {}, def.name),
+      relic.upgraded ? h('span', { class: 'relic-popover-tag' }, 'Upgraded') : null,
+    ),
+    h('p', { class: 'relic-popover-text' }, relicDescription(relic)),
+    relic.upgraded
+      ? null
+      : h('p', { class: 'relic-popover-upgrade' }, h('span', {}, 'Upgraded at a rest site: '), def.upgradedDescription),
+  );
+  document.body.append(popover);
+
+  // Place it under the chip, kept inside the screen with a 8px margin.
+  const margin = 8;
+  const box = chip.getBoundingClientRect();
+  const width = popover.offsetWidth;
+  const left = Math.min(Math.max(margin, box.left + box.width / 2 - width / 2), window.innerWidth - width - margin);
+  let top = box.bottom + 8;
+  if (top + popover.offsetHeight > window.innerHeight - margin) {
+    top = Math.max(margin, box.top - popover.offsetHeight - 8);
+    popover.classList.add('above');
+  }
+  popover.style.left = `${left}px`;
+  popover.style.top = `${top}px`;
+  popover.style.setProperty('--arrow-x', `${box.left + box.width / 2 - left}px`);
+
+  const onPointerDown = (event: PointerEvent): void => {
+    const target = event.target as Node;
+    if (popover.contains(target) || chip.contains(target)) {
+      return;
+    }
+    close();
+  };
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      close();
+    }
+  };
+  const close = (): void => {
+    popover.remove();
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', close);
+    window.removeEventListener('scroll', close, true);
+    if (openPopover !== null && openPopover.el === popover) {
+      openPopover = null;
+    }
+  };
+  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('resize', close);
+  window.addEventListener('scroll', close, true);
+  openPopover = { relicId: relic.id, el: popover, close };
 }
 
 export function runHeader(app: App, run: RunState, extra: Child = null, projectedHp: number | null = null): HTMLElement {
