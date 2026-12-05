@@ -17,6 +17,17 @@ export const BALANCE = {
   },
   rivalChance: 0.3,
   rivalExtraQuirkChance: 0.5,
+  /** Table boons: most you can hold at once at a table. */
+  boonCap: 3,
+  /** Skipping a boon heals this much (paid when the table ends)... */
+  boonSkipHeal: 3,
+  /** ...or pays this much gold if you would be at full HP anyway. */
+  boonSkipGold: 10,
+  /** Chance that a normal offer slot is Rare, and Legendary. */
+  boonRareChance: 0.14,
+  boonLegendaryChance: 0.02,
+  moonFeatGold: 25,
+  deliveryFeatGold: 10,
   acts: 3,
   mapRows: 8,
 };

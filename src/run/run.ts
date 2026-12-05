@@ -111,18 +111,18 @@ export function finishTable(run: RunState, setup: TableSetup, record: TableRecor
   const trickGold = table.effects
     .filter((e) => e.type === 'gold' && e.seat === 0)
     .reduce((sum, e) => sum + e.amount, 0);
+  const tableHeal = table.effects
+    .filter((e) => e.type === 'heal' && e.seat === 0)
+    .reduce((sum, e) => sum + e.amount, 0);
 
   let placementGold = 0;
   let heal = 0;
   let choices: RewardOption[] = [];
   if (!busted && placement < SEAT_COUNT) {
     placementGold = BALANCE.placementGold[setup.kind][placement - 1];
+    // Relics come from elites and bosses (and shops); normal tables give consumables.
     if (setup.kind === 'table') {
-      if (placement === 1) {
-        choices = [...relicChoices(next, rng, 1), ...consumableChoices(rng, 2)];
-      } else {
-        choices = consumableChoices(rng, 2);
-      }
+      choices = consumableChoices(rng, placement === 1 ? 3 : 2);
     } else {
       choices = relicChoices(next, rng, 3);
     }
@@ -131,7 +131,7 @@ export function finishTable(run: RunState, setup: TableSetup, record: TableRecor
     heal = BALANCE.firstPlaceHeal;
   }
 
-  next.hp = Math.min(next.maxHp, next.hp - damage + heal);
+  next.hp = Math.min(next.maxHp, next.hp - damage + heal + tableHeal);
   next.gold += trickGold + placementGold;
   next.stats.tables++;
   next.stats.damageTaken += damage;
@@ -173,6 +173,7 @@ export function finishTable(run: RunState, setup: TableSetup, record: TableRecor
     busted,
     damage,
     heal,
+    tableHeal,
     trickGold,
     placementGold,
     choices,

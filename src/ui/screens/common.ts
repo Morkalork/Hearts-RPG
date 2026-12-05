@@ -40,13 +40,29 @@ export function relicChip(relic: OwnedRelic): HTMLElement {
   );
   chip.addEventListener('click', (event) => {
     event.stopPropagation();
-    toggleRelicPopover(relic, chip);
+    toggleInfoPopover(`relic:${relic.id}`, chip, () => relicPopoverContent(relic));
   });
   return chip;
 }
 
-/** The open relic popover, if any. It lives on <body>, so re-renders of the screen leave it alone. */
-let openPopover: { relicId: string; el: HTMLElement; close: () => void } | null = null;
+function relicPopoverContent(relic: OwnedRelic): HTMLElement[] {
+  const def = RELICS[relic.id];
+  const content: HTMLElement[] = [
+    h('div', { class: 'relic-popover-head' },
+      h('span', { class: 'relic-popover-icon' }, def.icon),
+      h('strong', {}, def.name),
+      relic.upgraded ? h('span', { class: 'relic-popover-tag' }, 'Upgraded') : null,
+    ),
+    h('p', { class: 'relic-popover-text' }, relicDescription(relic)),
+  ];
+  if (!relic.upgraded) {
+    content.push(h('p', { class: 'relic-popover-upgrade' }, h('span', {}, 'Upgraded at a rest site: '), def.upgradedDescription));
+  }
+  return content;
+}
+
+/** The open info popover, if any. It lives on <body>, so re-renders of the screen leave it alone. */
+let openPopover: { key: string; el: HTMLElement; close: () => void } | null = null;
 
 function closeRelicPopover(): void {
   if (openPopover !== null) {
@@ -54,25 +70,18 @@ function closeRelicPopover(): void {
   }
 }
 
-/** Shows what a relic does in a small popover under its chip. Tapping the same relic again closes it. */
-function toggleRelicPopover(relic: OwnedRelic, chip: HTMLElement): void {
-  const wasOpen = openPopover !== null && openPopover.relicId === relic.id;
+/**
+ * Shows a small popover under `anchor` (relics, table boons). Tapping the same
+ * thing again closes it. `key` says what it is about.
+ */
+export function toggleInfoPopover(key: string, anchor: HTMLElement, content: () => HTMLElement[]): void {
+  const wasOpen = openPopover !== null && openPopover.key === key;
   closeRelicPopover();
   if (wasOpen) {
     return;
   }
-  const def = RELICS[relic.id];
-  const popover = h('div', { class: 'relic-popover', role: 'dialog', 'aria-label': def.name },
-    h('div', { class: 'relic-popover-head' },
-      h('span', { class: 'relic-popover-icon' }, def.icon),
-      h('strong', {}, def.name),
-      relic.upgraded ? h('span', { class: 'relic-popover-tag' }, 'Upgraded') : null,
-    ),
-    h('p', { class: 'relic-popover-text' }, relicDescription(relic)),
-    relic.upgraded
-      ? null
-      : h('p', { class: 'relic-popover-upgrade' }, h('span', {}, 'Upgraded at a rest site: '), def.upgradedDescription),
-  );
+  const chip = anchor;
+  const popover = h('div', { class: 'relic-popover', role: 'dialog' }, content());
   document.body.append(popover);
 
   // Place it under the chip, kept inside the screen with a 8px margin.
@@ -115,7 +124,7 @@ function toggleRelicPopover(relic: OwnedRelic, chip: HTMLElement): void {
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', close);
   window.addEventListener('scroll', close, true);
-  openPopover = { relicId: relic.id, el: popover, close };
+  openPopover = { key, el: popover, close };
 }
 
 export function runHeader(app: App, run: RunState, extra: Child = null, projectedHp: number | null = null): HTMLElement {

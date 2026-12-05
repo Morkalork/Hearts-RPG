@@ -1216,6 +1216,11 @@ input {
   justify-content: center;
   gap: 0.35rem;
   min-width: 0;
+  /*
+   * Nothing in the middle of the table is tappable, and on short phones the
+   * trick area reaches over the top of your score row. Let taps through.
+   */
+  pointer-events: none;
 }
 
 .trick-area {
@@ -1421,6 +1426,16 @@ input {
   text-align: center;
 }
 
+/* The result box can be taller than a phone screen; keep its button in reach. */
+.hand-result > .actions {
+  position: sticky;
+  bottom: -1.4rem;
+  margin: 1rem -1.6rem -1.4rem;
+  padding: 0.7rem 1.6rem 0.9rem;
+  background: linear-gradient(to bottom, rgba(26, 42, 35, 0.85), var(--panel) 35%);
+  border-top: 1px solid var(--line);
+}
+
 /*
  * Hand result standings. Rows are absolutely placed by their --slot, so when
  * a seat passes another while the totals count up, the rows slide past each other.
@@ -1586,6 +1601,176 @@ input {
   margin-top: 0.35rem;
   font-size: 0.75rem;
   color: var(--muted);
+}
+
+/* ------------------------------------------------------------------ */
+/* Hand feats and table boons                                          */
+/* ------------------------------------------------------------------ */
+
+.result-feats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.8rem;
+  text-align: left;
+}
+
+.feat {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  padding: 0.45rem 0.6rem;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(226, 184, 92, 0.18), rgba(226, 184, 92, 0.05));
+  border: 1px solid var(--gold-dark);
+  font-size: 0.88rem;
+}
+
+.feat-icon {
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+.feat-text strong {
+  color: var(--gold);
+}
+
+.feat-reward {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.boon-offer {
+  text-align: left;
+  margin-bottom: 0.8rem;
+}
+
+.boon-offer-title {
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+}
+
+.boon-offer-sub {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.boon-options,
+.boon-held {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.boon-card {
+  --rarity: var(--line);
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--rarity);
+  box-shadow: inset 3px 0 0 var(--rarity);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.boon-card:not(:disabled):hover {
+  background: #2a3f34;
+}
+
+.boon-card:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.boon-card.held {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.rarity-common {
+  --rarity: #8fa39a;
+}
+
+.rarity-rare {
+  --rarity: #5fa8e8;
+}
+
+.rarity-legendary {
+  --rarity: #e2b85c;
+}
+
+.boon-card.rarity-legendary {
+  background: linear-gradient(135deg, rgba(226, 184, 92, 0.16), var(--panel-2));
+}
+
+.boon-icon {
+  font-size: 1.5rem;
+  flex: 0 0 auto;
+}
+
+.boon-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.boon-name {
+  font-weight: 700;
+}
+
+.boon-rarity {
+  margin-left: 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--rarity);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.boon-text {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.boon-offer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.boon-chips {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.boon-chip {
+  --rarity: var(--line);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
+  background: var(--panel-2);
+  border: 1px solid var(--rarity);
+  color: inherit;
+  cursor: pointer;
+}
+
+.relic-popover-tag.rarity-common,
+.relic-popover-tag.rarity-rare,
+.relic-popover-tag.rarity-legendary {
+  color: var(--rarity);
+  border-color: var(--rarity);
 }
 
 .result-damage {

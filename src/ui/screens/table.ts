@@ -23,12 +23,24 @@ import {
   passTarget,
   passableCards,
 } from '../../engine';
-import { QuirkReveal, RunState, SessionSnapshot, TableSession, TableSetup, buildTableSetup, finishTable, spendConsumable } from '../../run';
+import {
+  BALANCE,
+  FEATS,
+  QuirkReveal,
+  RunState,
+  SessionSnapshot,
+  TableSession,
+  TableSetup,
+  buildTableSetup,
+  finishTable,
+  spendConsumable,
+} from '../../run';
+import { BOONS, BoonInstance, boonDescription } from '../../content/boons';
 import { renderCard, renderCardBack } from '../cards';
 import { classes, delay, h } from '../dom';
 import { SPEED_TIMINGS, Speed } from '../settings';
 import type { App } from '../app';
-import { runHeader } from './common';
+import { runHeader, toggleInfoPopover } from './common';
 
 /** Pause before the hand result totals start counting, in milliseconds. */
 const COUNT_UP_DELAY = 350;
@@ -73,6 +85,8 @@ export class TableController {
   private handResult: HandResult | null = null;
   /** When the current hand result was first shown, so the count-up survives re-renders. */
   private resultShownAt: number | null = null;
+  /** Offer option waiting for you to say which held boon it replaces. */
+  private replacing: number | null = null;
   /** Whose points the hand result breaks down. Tap a row to switch. */
   private breakdownSeat = PLAYER_SEAT;
   private log: string[] = [];
@@ -357,6 +371,9 @@ export class TableController {
     if (result.moonShooter !== null) {
       this.addLog(`🌕 ${this.name(result.moonShooter)} shot the moon!`);
     }
+    for (const feat of this.session.lastFeats) {
+      this.addLog(`${FEATS[feat].icon} Feat: ${FEATS[feat].name}. ${FEATS[feat].reward}`);
+    }
   }
 
   private async playCard(card: Card): Promise<void> {
@@ -454,6 +471,10 @@ export class TableController {
   }
 
   private nextHand(): void {
+    if (this.session.offer !== null) {
+      return;
+    }
+    this.replacing = null;
     this.handResult = null;
     this.resultShownAt = null;
     this.breakdownSeat = PLAYER_SEAT;
@@ -749,7 +770,7 @@ export class TableController {
 
     return h('div', { class: classes('seat', 'player', myTurn && 'active', tookTrick && 'took') },
       h('div', { class: 'player-bar' },
-        h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT), this.renderTaken(PLAYER_SEAT)),
+        h('div', { class: 'player-id' }, h('strong', {}, 'You'), this.scoreBar(PLAYER_SEAT), this.renderTaken(PLAYER_SEAT), this.renderBoonChips()),
         this.renderPlayerActions(passing),
       ),
       h('div', { class: classes('hand', passing && 'passing') }, slots),
@@ -991,6 +1012,8 @@ export class TableController {
         ),
         list,
       ),
+      this.renderFeats(),
+      finished ? null : this.renderBoonOffer(),
       breakdown,
       finished
         ? h('p', { class: 'result-damage' }, `You lose ${damage} HP, your total at this table.${belowZero}`)
@@ -1001,14 +1024,176 @@ export class TableController {
       h('div', { class: 'actions' },
         finished
           ? h('button', { class: 'primary', onclick: () => this.leaveTable() }, 'Leave the table')
-          : h('button', { class: 'primary', onclick: () => this.nextHand() }, 'Next hand'),
+          : h('button', {
+            class: 'primary',
+            disabled: this.session.offer !== null,
+            title: this.session.offer !== null ? 'Choose a boon or skip first.' : '',
+            onclick: () => this.nextHand(),
+          }, this.session.offer !== null ? 'Choose a boon first' : 'Next hand'),
       ),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Feats and table boons
+  // -------------------------------------------------------------------------
+
+  private renderFeats(): HTMLElement | null {
+    const feats = this.session.lastFeats;
+    if (feats.length === 0) {
+      return null;
+    }
+    return h('div', { class: 'result-feats' },
+      feats.map((id) => {
+        const feat = FEATS[id];
+        return h('div', { class: 'feat' },
+          h('span', { class: 'feat-icon' }, feat.icon),
+          h('div', { class: 'feat-text' },
+            h('strong', {}, feat.name),
+            h('span', {}, ` ${feat.description}`),
+            h('div', { class: 'feat-reward' }, feat.reward),
+          ),
+        );
+      }),
+    );
+  }
+
+  private renderBoonCard(boon: BoonInstance, onclick: (() => void) | null, extraClass = ''): HTMLElement {
+    const def = BOONS[boon.id];
+    const attrs: Record<string, unknown> = {
+      class: classes('boon-card', `rarity-${def.rarity}`, extraClass),
+      type: 'button',
+    };
+    if (onclick === null) {
+      attrs.disabled = true;
+    } else {
+      attrs.onclick = onclick;
+    }
+    return h('button', attrs,
+      h('span', { class: 'boon-icon' }, def.icon),
+      h('span', { class: 'boon-body' },
+        h('span', { class: 'boon-name' }, def.name, h('span', { class: 'boon-rarity' }, RARITY_LABEL[def.rarity])),
+        h('span', { class: 'boon-text' }, boonDescription(boon)),
+      ),
+    );
+  }
+
+  private renderBoonOffer(): HTMLElement {
+    const offer = this.session.offer;
+    const held = this.session.boons;
+    const cap = BALANCE.boonCap;
+    if (offer === null) {
+      return h('div', { class: 'boon-offer done' },
+        h('div', { class: 'boon-offer-title' }, `Your boons at this table (${held.length}/${cap})`),
+        held.length === 0
+          ? h('div', { class: 'muted small-text' }, 'None.')
+          : h('div', { class: 'boon-held' }, held.map((b) => this.renderBoonCard(b, null, 'held'))),
+      );
+    }
+    if (this.replacing !== null) {
+      const incoming = offer.options[this.replacing];
+      return h('div', { class: 'boon-offer' },
+        h('div', { class: 'boon-offer-title' }, `You can hold ${cap} boons. Which one does ${BOONS[incoming.id].name} replace?`),
+        h('div', { class: 'boon-options' },
+          held.map((b, index) => this.renderBoonCard(b, () => this.takeBoon(this.replacing ?? 0, index), 'replace-target')),
+        ),
+        h('div', { class: 'boon-offer-actions' },
+          h('button', { class: 'ghost small', onclick: () => {
+            this.replacing = null;
+            this.app.render();
+          } }, 'Back'),
+        ),
+      );
+    }
+    const skip = this.session.skipReward(this.run.hp, this.run.maxHp);
+    return h('div', { class: 'boon-offer' },
+      h('div', { class: 'boon-offer-title' },
+        'Choose a table boon',
+        h('span', { class: 'boon-offer-sub' }, ` · lasts until this table ends · ${held.length}/${cap} held`),
+      ),
+      h('div', { class: 'boon-options' },
+        offer.options.map((b, index) => this.renderBoonCard(b, () => {
+          if (this.session.boonsFull) {
+            this.replacing = index;
+            this.app.render();
+            return;
+          }
+          this.takeBoon(index, null);
+        })),
+      ),
+      h('div', { class: 'boon-offer-actions' },
+        offer.rerollsLeft > 0
+          ? h('button', { class: 'ghost small', onclick: () => {
+            this.session.rerollOffer();
+            this.persist();
+            this.app.render();
+          } }, `🔄 Reroll (${offer.rerollsLeft})`)
+          : null,
+        h('button', { class: 'ghost small boon-skip', onclick: () => {
+          const reward = this.session.skipOffer(this.run.hp, this.run.maxHp);
+          this.addLog(reward.kind === 'heal'
+            ? `You skipped the boon: +${reward.amount} HP when the table ends.`
+            : `You skipped the boon: +${reward.amount} gold.`);
+          this.persist();
+          this.app.render();
+        } }, skip.kind === 'heal' ? `Skip: +${skip.amount} HP` : `Skip: +${skip.amount} gold`),
+      ),
+    );
+  }
+
+  private takeBoon(index: number, replace: number | null): void {
+    const offer = this.session.offer;
+    if (offer === null) {
+      return;
+    }
+    const boon = offer.options[index];
+    const replaced = replace === null ? null : this.session.boons[replace];
+    const reveal = this.session.chooseBoon(index, replace);
+    this.replacing = null;
+    const name = BOONS[boon.id].name;
+    this.addLog(replaced === null || replaced === undefined
+      ? `${BOONS[boon.id].icon} You took ${name} for this table.`
+      : `${BOONS[boon.id].icon} You took ${name} for this table, in place of ${BOONS[replaced.id].name}.`);
+    this.logReveal(reveal);
+    this.persist();
+    this.app.render();
+  }
+
+  /** Your table boons as small chips by your score. Tap one to see what it does. */
+  private renderBoonChips(): HTMLElement | null {
+    const boons = this.session.boons;
+    if (boons.length === 0) {
+      return null;
+    }
+    return h('div', { class: 'boon-chips' },
+      boons.map((boon) => {
+        const def = BOONS[boon.id];
+        const chip = h('button', {
+          type: 'button',
+          class: classes('boon-chip', `rarity-${def.rarity}`),
+          title: `${def.name}: ${boonDescription(boon)}`,
+          'aria-label': `Table boon ${def.name}. Show what it does.`,
+        }, def.icon);
+        chip.addEventListener('click', (event) => {
+          event.stopPropagation();
+          toggleInfoPopover(`boon:${boon.id}`, chip, () => [
+            h('div', { class: 'relic-popover-head' },
+              h('span', { class: 'relic-popover-icon' }, def.icon),
+              h('strong', {}, def.name),
+              h('span', { class: classes('relic-popover-tag', `rarity-${def.rarity}`) }, RARITY_LABEL[def.rarity]),
+            ),
+            h('p', { class: 'relic-popover-text' }, boonDescription(boon)),
+            h('p', { class: 'relic-popover-upgrade' }, 'Table boon: lasts until this table ends.'),
+          ]);
+        });
+        return chip;
+      }),
     );
   }
 
   /** Why one seat scored what it did this hand, one line per card group or rule. */
   private renderBreakdown(seat: number, points: number): HTMLElement[] {
-    const lines = explainHandScore(this.session.hand, this.session.rules, seat);
+    const lines = explainHandScore(this.session.hand, this.session.scoringRules(), seat);
     const who = seat === PLAYER_SEAT ? 'Your' : `${this.name(seat)}'s`;
     const title = h('div', { class: 'breakdown-title' },
       h('span', {}, `${who} points this hand`),
@@ -1159,3 +1344,9 @@ function modifierLabel(name: string, cards: readonly Card[]): string {
   }
   return name;
 }
+
+const RARITY_LABEL: Record<'common' | 'rare' | 'legendary', string> = {
+  common: 'Common',
+  rare: 'Rare',
+  legendary: 'Legendary',
+};

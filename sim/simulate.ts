@@ -129,7 +129,7 @@ function simulateRun(seed: number): { run: RunState; actReached: number; tableDa
       const built = buildTableSetup(run, run.currentNode);
       run = built.run;
       const session = new TableSession(built.setup, run.relics);
-      session.autoPlayTable();
+      session.autoPlayTable(run.hp, run.maxHp);
       tableDamage[built.setup.kind].push(Math.max(0, session.table.scores[PLAYER_SEAT]));
       run = finishTable(run, built.setup, { table: session.table, revealed: session.revealed });
       continue;

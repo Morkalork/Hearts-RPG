@@ -5,3 +5,5 @@ export * from './run';
 export * from './tableSetup';
 export * from './types';
 export * from './session';
+export * from './feats';
+export * from './boons';

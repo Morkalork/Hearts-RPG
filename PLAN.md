@@ -217,6 +217,7 @@ layer is built.
 | 6. Opponent identity | Done, incl. rivals | `src/run/opponents.ts`, `src/ai/quirks.ts` |
 | 7. Content and balance | First pass | `src/content/`, `src/run/balance.ts` |
 | 8. Meta and polish | Only save/continue | — |
+| 11. Table boons and hand feats | Done (no opponent feats yet) | `src/content/boons.ts`, `src/run/feats.ts`, `src/run/boons.ts` |
 
 ### Simulation results (current balance)
 
@@ -224,8 +225,11 @@ AI in every seat, including the player's. The player AI never uses
 consumables or information relics, so a human should do somewhat better.
 
 - 50-point table: 4.5 hands on average (p10 3, p90 6). 100-point boss table: 9.5 hands.
-- Full runs, random path: about 55% of runs win. Deaths are spread over act 1
-  (22%), act 2 (17%) and act 3 (6%).
+- Full runs, random path, with table boons: 59% of runs win (177 of 300).
+  Deaths: act 1 18%, act 2 16%, act 3 7%. The same sim without boons, after
+  the opponent AI update, wins 47%.
+- The skip heal is the strongest lever: the simulated player skips every offer
+  once it holds 3 boons. At 6 HP per skip runs won 76%, at 3 HP 59%, at 0 HP 44%.
 - Relics, in points saved per 50-point table: Lucky Jack 7, Gravity Well 5,
   Iron Stomach 3, Thorns 2, Thick Skin 2. Lunatic, Ringleader and the
   information relics show nothing because the AI player cannot use them.
@@ -240,9 +244,9 @@ consumables or information relics, so a human should do somewhat better.
   to their point values.
 - **Surviving a boss table** is what advances the act; placement only
   decides the reward.
-- **Rewards**: first place at a normal table offers one relic and two
-  consumables to choose from; second and third offer two consumables. Elites
-  and bosses offer three relics.
+- **Rewards**: relics come from elites, bosses and shops, as in Slay the Spire.
+  First place at a normal table offers three consumables to choose from;
+  second and third offer two. Elites and bosses offer three relics.
 - **Information relics** (Marked Deck, Spade Sense) and Peek are handled by the
   table session, not the rules engine, since they change what you see rather
   than the rules.
@@ -392,11 +396,22 @@ the player already owns that relic.
 5. **Full content:** Legendaries, gambles, choice-based boons (pick a card or suit).
 6. **Later:** opponent feats and boons; rework relic rewards.
 
-### Open questions
+### Decisions
 
-- **A boon after every hand, or only after a feat?** Recommendation: every hand,
-  with feats improving the offer. Every hand gives a steady rhythm; feat-only
-  means many hands give nothing.
-- **Cap of 3 active boons**, or let them stack and make offers smaller instead?
-- **Skip reward:** 10 gold, or a small heal?
-- **Relic rewards at normal tables:** keep, or move to elites and bosses only?
+- **A boon after every hand** except the last, with feats improving the offer.
+- **At most 3 active boons**; a fourth replaces one you choose.
+- **Skipping heals** (3 HP, paid when the table ends). Only when you would be at
+  full HP anyway does it pay 10 gold instead.
+- **Relics only from elites** (and bosses and shops). Normal tables give
+  consumables and gold.
+
+### As built
+
+- 7 feats and 20 boons (8 Common, 9 Rare, 3 Legendary), in `src/run/feats.ts`
+  and `src/content/boons.ts`. Odds and amounts are in `src/run/balance.ts`.
+- Boons are picked between hands, when you hold no cards, so "pick a card"
+  boons get their card when they are offered (Lucky Draw: "the 5♦ is worth −3
+  to you"). The suit-picking Thorned Suit became a plain Thorns boon.
+- The hand result explains scores with the boons that were active when the
+  hand was played, not ones picked afterwards.
+- Opponent feats and boons are not built yet.

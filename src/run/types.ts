@@ -56,6 +56,9 @@ export interface TableOutcome {
   busted: boolean;
   damage: number;
   heal: number;
+  /** Healing earned at the table, from skipped boons. */
+  tableHeal: number;
+  /** All gold earned at the table: clean tricks, feats and boons. */
   trickGold: number;
   placementGold: number;
   choices: RewardOption[];

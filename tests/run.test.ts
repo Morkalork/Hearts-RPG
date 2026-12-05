@@ -167,7 +167,7 @@ describe('run', () => {
     const damage = Math.max(0, session.table.scores[0]);
     if (run.status === 'active') {
       expect(run.pendingReward).not.toBeNull();
-      expect(run.hp).toBe(Math.min(run.maxHp, hpBefore - damage + (run.pendingReward?.heal ?? 0)));
+      expect(run.hp).toBe(Math.min(run.maxHp, hpBefore - damage + (run.pendingReward?.heal ?? 0) + (run.pendingReward?.tableHeal ?? 0)));
       run = claimReward(run, null);
       expect(run.pendingReward).toBeNull();
       expect(run.opponents.every((o) => o.timesMet === 1)).toBe(true);

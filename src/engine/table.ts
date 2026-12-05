@@ -12,7 +12,10 @@ export interface TableConfig {
 
 export interface TableState {
   config: TableConfig;
+  /** Rules from the config's modifiers plus extraModifiers. */
   rules: Rules;
+  /** Modifiers added during the table (table boons). They end with the table. */
+  extraModifiers: readonly Modifier[];
   scores: number[];
   hand: HandState;
   results: HandResult[];
@@ -42,6 +45,7 @@ export function createTable(config: TableConfig): TableState {
   return {
     config,
     rules,
+    extraModifiers: [],
     scores,
     hand: newHand(config, rules, 0, scores),
     results: [],
@@ -52,6 +56,23 @@ export function createTable(config: TableConfig): TableState {
 
 export function withHand(table: TableState, hand: HandState): TableState {
   return { ...table, hand };
+}
+
+/**
+ * Replaces the table-scoped modifiers and rebuilds the rules. Takes effect
+ * from the next scoring or the next hand; call it between hands.
+ */
+export function withExtraModifiers(table: TableState, extraModifiers: readonly Modifier[]): TableState {
+  return {
+    ...table,
+    extraModifiers: [...extraModifiers],
+    rules: new Rules([...table.config.modifiers, ...extraModifiers]),
+  };
+}
+
+/** Adds effects (gold, healing) that happen between hands, such as skipping a boon. */
+export function withEffects(table: TableState, effects: readonly TableEffect[]): TableState {
+  return { ...table, effects: [...table.effects, ...effects] };
 }
 
 /** Scores the completed current hand and checks whether the table is over. */

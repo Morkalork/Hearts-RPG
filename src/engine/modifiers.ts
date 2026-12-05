@@ -30,7 +30,15 @@ export interface GoldEffect {
   source: string;
 }
 
-export type TableEffect = GoldEffect;
+/** HP the player gets back when the table ends (on top of any first-place heal). */
+export interface HealEffect {
+  type: 'heal';
+  seat: number;
+  amount: number;
+  source: string;
+}
+
+export type TableEffect = GoldEffect | HealEffect;
 
 export interface TrickSummary {
   index: number;

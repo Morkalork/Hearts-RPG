@@ -5,6 +5,7 @@ import {
   HandState,
   PLAYER_SEAT,
   Rng,
+  Rules,
   SEAT_COUNT,
   TableEffect,
   TableState,
@@ -18,11 +19,17 @@ import {
   playCard,
   startNextHand,
   submitPass,
+  withEffects,
+  withExtraModifiers,
   withHand,
 } from '../engine';
 import { Intent, QuirkId, decideIntent, decidePass, decidePlay } from '../ai';
 import { ConsumableUse, applyConsumable, canUseConsumables } from '../content/consumables';
 import { OwnedRelic } from '../content/relics';
+import { BOONS, BoonInstance, boonModifiers } from '../content/boons';
+import { BALANCE } from './balance';
+import { BoonOffer, rollOffer } from './boons';
+import { FEATS, FeatId, detectFeats, featBoost } from './feats';
 import { TableSetup } from './tableSetup';
 
 export interface QuirkReveal {
@@ -53,6 +60,17 @@ export interface SessionSnapshot {
   peekSeat: number | null;
   lastResult: HandResult | null;
   consumableUses: number;
+  /** Added with table boons; missing in older saves. */
+  boons?: BoonInstance[];
+  offer?: BoonOffer | null;
+  lastFeats?: FeatId[];
+  scoredWith?: BoonInstance[];
+}
+
+/** What skipping the boon offer gives: healing if you need it, gold if not. */
+export interface SkipReward {
+  kind: 'heal' | 'gold';
+  amount: number;
 }
 
 /**
@@ -70,6 +88,14 @@ export class TableSession {
   knownCards = new Set<CardId>();
   peekSeat: number | null = null;
   lastResult: HandResult | null = null;
+  /** Table boons in effect, at most BALANCE.boonCap. They end with the table. */
+  boons: BoonInstance[] = [];
+  /** The boon offer waiting for a choice after a hand, if any. */
+  offer: BoonOffer | null = null;
+  /** Feats earned in the last scored hand. */
+  lastFeats: FeatId[] = [];
+  /** Boons that were active when the last hand was scored, to explain that score later. */
+  private scoredWith: BoonInstance[] = [];
   private consumableUses = 0;
 
   constructor(setup: TableSetup, relics: readonly OwnedRelic[]) {
@@ -110,6 +136,19 @@ export class TableSession {
     }
     set.add(quirk);
     return { seat, quirk };
+  }
+
+  /** Seats and quirks the player has not seen yet. */
+  private hiddenQuirks(): QuirkReveal[] {
+    const hidden: QuirkReveal[] = [];
+    for (let seat = 1; seat < SEAT_COUNT; seat++) {
+      for (const quirk of this.setup.personalities[seat].quirks) {
+        if (!this.isRevealed(seat, quirk)) {
+          hidden.push({ seat, quirk });
+        }
+      }
+    }
+    return hidden;
   }
 
   isRevealed(seat: number, quirk: QuirkId): boolean {
@@ -157,6 +196,18 @@ export class TableSession {
   private computeKnownCards(): Set<CardId> {
     const known = new Set<CardId>();
     const rng = new Rng(deriveSeed(this.setup.config.seed, `marked-${this.hand.handNumber}`));
+    for (const boon of this.boons) {
+      if (boon.id === 'sleight') {
+        for (let seat = 1; seat < SEAT_COUNT; seat++) {
+          for (const card of rng.sample(this.hand.hands[seat], 1)) {
+            known.add(cardId(card));
+          }
+        }
+      }
+      if (boon.id === 'secondSight') {
+        known.add('QS');
+      }
+    }
     for (const relic of this.relics) {
       if (relic.id === 'markedDeck') {
         const count = relic.upgraded ? 2 : 1;
@@ -252,13 +303,158 @@ export class TableSession {
   // -------------------------------------------------------------------------
 
   finishHand(): HandResult {
+    const scoredHand = this.hand;
+    this.scoredWith = [...this.boons];
     const { table, result } = finishHand(this.table);
     this.table = table;
     this.lastResult = result;
+    this.lastFeats = detectFeats(scoredHand, result, this.intents);
+    const boost = featBoost(this.lastFeats);
+    if (boost.gold > 0) {
+      const sources = this.lastFeats.filter((f) => (FEATS[f].boost.gold ?? 0) > 0).map((f) => FEATS[f].name).join(', ');
+      this.table = withEffects(this.table, [{ type: 'gold', seat: PLAYER_SEAT, amount: boost.gold, source: sources }]);
+    }
+    this.offer = null;
+    if (!this.table.finished) {
+      this.offer = rollOffer(this.offerContext(boost));
+    }
     return result;
   }
 
+  private offerContext(boost: ReturnType<typeof featBoost>) {
+    return {
+      seed: this.setup.config.seed,
+      handNumber: this.table.results.length,
+      boost,
+      active: this.boons,
+      relics: this.relics,
+      canTell: this.hiddenQuirks().length > 0,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Table boons
+  // -------------------------------------------------------------------------
+
+  /** The rules the last hand was scored with, before any boon picked after it. */
+  scoringRules(): Rules {
+    return new Rules([...this.table.config.modifiers, ...boonModifiers(this.scoredWith)]);
+  }
+
+  get boonsFull(): boolean {
+    return this.boons.length >= BALANCE.boonCap;
+  }
+
+  /**
+   * Takes one boon from the offer. When you already hold the most boons
+   * allowed, `replace` says which one goes. Returns a quirk revealed by Tell.
+   */
+  chooseBoon(index: number, replace: number | null = null): QuirkReveal | null {
+    const offer = this.offer;
+    if (offer === null) {
+      throw new Error('No boon offer');
+    }
+    const boon = offer.options[index];
+    if (boon === undefined) {
+      throw new Error('No such boon');
+    }
+    const boons = [...this.boons];
+    if (boons.length >= BALANCE.boonCap) {
+      if (replace === null || boons[replace] === undefined) {
+        throw new Error('Choose a boon to replace');
+      }
+      boons.splice(replace, 1);
+    }
+    boons.push(boon);
+    this.setBoons(boons);
+    this.offer = null;
+    const def = BOONS[boon.id];
+    if (def.goldOnTake !== undefined) {
+      this.table = withEffects(this.table, [{ type: 'gold', seat: PLAYER_SEAT, amount: def.goldOnTake, source: def.name }]);
+    }
+    if (boon.id === 'tell') {
+      const hidden = this.hiddenQuirks();
+      if (hidden.length > 0) {
+        const rng = new Rng(deriveSeed(this.setup.config.seed, `tell-${this.table.results.length}`));
+        const pick = rng.pick(hidden);
+        return this.reveal(pick.seat, pick.quirk);
+      }
+    }
+    return null;
+  }
+
+  rerollOffer(): void {
+    const offer = this.offer;
+    if (offer === null || offer.rerollsLeft <= 0) {
+      throw new Error('No reroll left');
+    }
+    const next = rollOffer(this.offerContext(offer.boost), offer.attempt + 1);
+    this.offer = { ...next, rerollsLeft: offer.rerollsLeft - 1 };
+  }
+
+  /**
+   * What skipping gives: healing, unless your HP would be full when the table
+   * ends anyway (counting the damage you have taken so far), then gold.
+   */
+  skipReward(runHp: number, maxHp: number): SkipReward {
+    const pendingHeal = this.table.effects
+      .filter((e) => e.type === 'heal' && e.seat === PLAYER_SEAT)
+      .reduce((sum, e) => sum + e.amount, 0);
+    const projected = runHp - Math.max(0, this.table.scores[PLAYER_SEAT]) + pendingHeal;
+    if (projected < maxHp) {
+      return { kind: 'heal', amount: BALANCE.boonSkipHeal };
+    }
+    return { kind: 'gold', amount: BALANCE.boonSkipGold };
+  }
+
+  skipOffer(runHp: number, maxHp: number): SkipReward {
+    if (this.offer === null) {
+      throw new Error('No boon offer');
+    }
+    const reward = this.skipReward(runHp, maxHp);
+    this.table = withEffects(this.table, [{ type: reward.kind, seat: PLAYER_SEAT, amount: reward.amount, source: 'Skipped boon' }]);
+    this.offer = null;
+    return reward;
+  }
+
+  private setBoons(boons: BoonInstance[]): void {
+    this.boons = boons;
+    this.table = withExtraModifiers(this.table, boonModifiers(boons));
+  }
+
+  /** Simple boon choice for the AI player in the simulator: the rarest rule boon, or skip when full. */
+  autoChooseBoon(runHp: number, maxHp: number): void {
+    const offer = this.offer;
+    if (offer === null) {
+      return;
+    }
+    if (this.boonsFull) {
+      this.skipOffer(runHp, maxHp);
+      return;
+    }
+    const rank = (index: number): number => {
+      const def = BOONS[offer.options[index].id];
+      const rarity = def.rarity === 'legendary' ? 3 : def.rarity === 'rare' ? 2 : 1;
+      // The simulated player cannot use information or quirk knowledge.
+      return def.kind === 'info' ? 0 : rarity;
+    };
+    let best = -1;
+    for (let i = 0; i < offer.options.length; i++) {
+      if (best < 0 || rank(i) > rank(best)) {
+        best = i;
+      }
+    }
+    if (best < 0 || rank(best) === 0) {
+      this.skipOffer(runHp, maxHp);
+      return;
+    }
+    this.chooseBoon(best);
+  }
+
   nextHand(): void {
+    if (this.offer !== null) {
+      throw new Error('Choose or skip the boon offer first');
+    }
     this.table = startNextHand(this.table);
     if (this.hand.phase === 'playing') {
       this.onPlayStart();
@@ -286,6 +482,10 @@ export class TableSession {
       peekSeat: this.peekSeat,
       lastResult: this.lastResult,
       consumableUses: this.consumableUses,
+      boons: this.boons,
+      offer: this.offer,
+      lastFeats: this.lastFeats,
+      scoredWith: this.scoredWith,
     });
   }
 
@@ -312,10 +512,17 @@ export class TableSession {
     this.peekSeat = data.peekSeat;
     this.lastResult = data.lastResult;
     this.consumableUses = data.consumableUses;
+    this.setBoons((data.boons ?? []).filter((b) => BOONS[b.id] !== undefined));
+    this.offer = data.offer ?? null;
+    this.lastFeats = data.lastFeats ?? [];
+    this.scoredWith = (data.scoredWith ?? data.boons ?? []).filter((b) => BOONS[b.id] !== undefined);
   }
 
-  /** Plays the rest of the table with the AI in every seat (used by the simulator). */
-  autoPlayTable(): void {
+  /**
+   * Plays the rest of the table with the AI in every seat (used by the
+   * simulator). The player's HP decides what skipping a boon gives.
+   */
+  autoPlayTable(runHp = 0, maxHp = 1): void {
     for (let guard = 0; guard < 500; guard++) {
       if (this.hand.phase === 'passing') {
         this.passCards(this.suggestedPass());
@@ -327,6 +534,7 @@ export class TableSession {
       if (this.finished) {
         return;
       }
+      this.autoChooseBoon(runHp, maxHp);
       this.nextHand();
     }
     throw new Error('Table did not finish');
