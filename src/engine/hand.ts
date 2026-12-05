@@ -1,5 +1,6 @@
 import {
   Card,
+  SUITS,
   Suit,
   TWO_OF_CLUBS,
   cardId,
@@ -348,6 +349,65 @@ export function moonShooter(hand: HandState): number | null {
     }
   }
   return null;
+}
+
+/** One line of a hand's score breakdown. The lines of a seat add up to its hand score. */
+export type ScoreLine =
+  | {
+    kind: 'cards';
+    /** Cards counted together: same suit (or the Queen of Spades) and changed by the same modifiers. */
+    cards: Card[];
+    /** Modifiers that changed these cards' value, by name. Empty for plain Hearts scoring. */
+    modifiers: string[];
+    points: number;
+  }
+  | { kind: 'adjustment'; modifier: string; points: number }
+  | { kind: 'moonShot'; points: number }
+  | { kind: 'moon'; shooter: number; modifiers: string[]; points: number };
+
+/** Why a seat scored what it did this hand, card by card and modifier by modifier. */
+export function explainHandScore(hand: HandState, rules: Rules, seat: number): ScoreLine[] {
+  const ctx = ruleContext(hand);
+  const shooter = moonShooter(hand);
+  if (shooter !== null) {
+    if (shooter === seat) {
+      return [{ kind: 'moonShot', points: 0 }];
+    }
+    const trace = rules.moonPointsTrace(shooter, ctx);
+    return [{ kind: 'moon', shooter, modifiers: trace.changedBy, points: trace.value }];
+  }
+  const groups = new Map<string, { cards: Card[]; modifiers: string[]; points: number }>();
+  for (const t of hand.taken[seat]) {
+    const trace = rules.cardPointsTrace({ ...ctx, card: t.card, taker: seat, playedBy: t.playedBy });
+    if (trace.value === 0 && trace.changedBy.length === 0) {
+      continue;
+    }
+    const kind = isQueenOfSpades(t.card) ? 'QS' : t.card.suit;
+    const key = `${kind}|${trace.changedBy.join(',')}`;
+    const group = groups.get(key);
+    if (group === undefined) {
+      groups.set(key, { cards: [t.card], modifiers: trace.changedBy, points: trace.value });
+    } else {
+      group.cards.push(t.card);
+      group.points += trace.value;
+    }
+  }
+  const suitOrder = (card: Card): number => {
+    if (card.suit === 'H') {
+      return 0;
+    }
+    if (isQueenOfSpades(card)) {
+      return 1;
+    }
+    return 2 + SUITS.indexOf(card.suit);
+  };
+  const lines: ScoreLine[] = [...groups.values()]
+    .sort((a, b) => suitOrder(a.cards[0]) - suitOrder(b.cards[0]) || a.modifiers.length - b.modifiers.length)
+    .map((g) => ({ kind: 'cards', cards: sortHand(g.cards), modifiers: g.modifiers, points: g.points }));
+  for (const adjustment of rules.handScoreAdjustments(seat, hand.taken[seat], ctx)) {
+    lines.push({ kind: 'adjustment', modifier: adjustment.name, points: adjustment.delta });
+  }
+  return lines;
 }
 
 export function scoreHand(hand: HandState, rules: Rules): HandResult {

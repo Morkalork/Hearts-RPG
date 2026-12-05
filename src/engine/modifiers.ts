@@ -66,6 +66,18 @@ export interface Modifier {
   faceUp?(): boolean;
 }
 
+/** A point value and the names of the modifiers that changed it from the base. */
+export interface PointTrace {
+  value: number;
+  changedBy: string[];
+}
+
+/** A change a modifier made to a whole hand's score, such as Thick Skin. */
+export interface ScoreAdjustment {
+  name: string;
+  delta: number;
+}
+
 export const BASE_MOON_POINTS = 26;
 
 export function basePoints(card: Card): number {
@@ -132,6 +144,22 @@ export class Rules {
     return value;
   }
 
+  /** Like cardPoints, but also names every modifier that changed the value. */
+  cardPointsTrace(ctx: PointContext): PointTrace {
+    let value = basePoints(ctx.card);
+    const changedBy: string[] = [];
+    for (const m of this.modifiers) {
+      if (m.cardPoints !== undefined) {
+        const next = m.cardPoints(value, ctx);
+        if (next !== value) {
+          changedBy.push(m.name);
+        }
+        value = next;
+      }
+    }
+    return { value, changedBy };
+  }
+
   /** Whether a card could be worth anything to anyone. Used to detect a settled hand. */
   cardCouldScore(card: Card, ctx: RuleContext): boolean {
     for (let taker = 0; taker < SEAT_COUNT; taker++) {
@@ -145,13 +173,23 @@ export class Rules {
   }
 
   moonPoints(shooter: number, ctx: RuleContext): number {
+    return this.moonPointsTrace(shooter, ctx).value;
+  }
+
+  /** Like moonPoints, but also names every modifier that changed the value. */
+  moonPointsTrace(shooter: number, ctx: RuleContext): PointTrace {
     let value = BASE_MOON_POINTS;
+    const changedBy: string[] = [];
     for (const m of this.modifiers) {
       if (m.moonPoints !== undefined) {
-        value = m.moonPoints(value, shooter, ctx);
+        const next = m.moonPoints(value, shooter, ctx);
+        if (next !== value) {
+          changedBy.push(m.name);
+        }
+        value = next;
       }
     }
-    return value;
+    return { value, changedBy };
   }
 
   takenPoints(seat: number, taken: readonly TakenCard[], ctx: RuleContext): number {
@@ -164,12 +202,26 @@ export class Rules {
 
   handScore(seat: number, taken: readonly TakenCard[], ctx: RuleContext): number {
     let score = this.takenPoints(seat, taken, ctx);
-    for (const m of this.modifiers) {
-      if (m.adjustHandScore !== undefined) {
-        score = m.adjustHandScore(score, seat, taken, ctx, this);
-      }
+    for (const adjustment of this.handScoreAdjustments(seat, taken, ctx)) {
+      score += adjustment.delta;
     }
     return score;
+  }
+
+  /** What each adjustHandScore modifier added to or took off a seat's card points. */
+  handScoreAdjustments(seat: number, taken: readonly TakenCard[], ctx: RuleContext): ScoreAdjustment[] {
+    let score = this.takenPoints(seat, taken, ctx);
+    const adjustments: ScoreAdjustment[] = [];
+    for (const m of this.modifiers) {
+      if (m.adjustHandScore !== undefined) {
+        const next = m.adjustHandScore(score, seat, taken, ctx, this);
+        if (next !== score) {
+          adjustments.push({ name: m.name, delta: next - score });
+        }
+        score = next;
+      }
+    }
+    return adjustments;
   }
 
   onTrickWon(trick: TrickSummary, ctx: RuleContext): TableEffect[] {

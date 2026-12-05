@@ -15,8 +15,10 @@ import {
   Suit,
   Trick,
   cardId,
+  ScoreLine,
   cardLabel,
   currentHandPoints,
+  explainHandScore,
   isQueenOfSpades,
   passTarget,
   passableCards,
@@ -55,6 +57,8 @@ export class TableController {
   private handResult: HandResult | null = null;
   /** When the current hand result was first shown, so the count-up survives re-renders. */
   private resultShownAt: number | null = null;
+  /** Whose points the hand result breaks down. Tap a row to switch. */
+  private breakdownSeat = PLAYER_SEAT;
   private log: string[] = [];
   /** When the "Hearts are broken" banner disappears (performance.now() time), or 0. */
   private bannerUntil = 0;
@@ -371,6 +375,7 @@ export class TableController {
   private nextHand(): void {
     this.handResult = null;
     this.resultShownAt = null;
+    this.breakdownSeat = PLAYER_SEAT;
     this.session.nextHand();
     this.received.clear();
     this.lastPlay = null;
@@ -845,7 +850,12 @@ export class TableController {
       const place = h('span', { class: 'result-place' });
       const total = h('span', { class: 'result-total' });
       const points = result.points[seat];
-      const el = h('div', { class: classes('result-row', seat === PLAYER_SEAT && 'you') },
+      const el = h('div', {
+        class: classes('result-row', seat === PLAYER_SEAT && 'you', seat === this.breakdownSeat && 'selected'),
+        role: 'button',
+        tabindex: '0',
+        'aria-label': `Show how ${seat === PLAYER_SEAT ? 'you' : this.name(seat)} scored this hand`,
+      },
         place,
         h('span', { class: 'result-name' }, this.name(seat)),
         h('span', { class: 'result-hand' }, `${points > 0 ? '+' : ''}${points}`),
@@ -855,6 +865,26 @@ export class TableController {
     });
     const list = h('div', { class: 'result-rows' }, rows.map((row) => row.el));
     this.animateTotals(rows, result, list);
+    const breakdown = h('div', { class: 'result-breakdown' });
+    const showBreakdown = (seat: number): void => {
+      this.breakdownSeat = seat;
+      for (const row of rows) {
+        row.el.classList.toggle('selected', row.seat === seat);
+      }
+      breakdown.replaceChildren(...this.renderBreakdown(seat, result.points[seat]));
+    };
+    for (const row of rows) {
+      row.el.addEventListener('click', () => {
+        showBreakdown(row.seat);
+      });
+      row.el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          showBreakdown(row.seat);
+        }
+      });
+    }
+    showBreakdown(this.breakdownSeat);
     let headline = `Hand ${result.handNumber + 1} done`;
     if (result.moonShooter !== null) {
       headline = `🌕 ${this.name(result.moonShooter)} shot the moon!`;
@@ -863,7 +893,9 @@ export class TableController {
       const loser = this.session.table.scores.findIndex((s) => s >= this.session.target);
       headline = `${this.name(loser)} reached ${this.session.target}. The table is over.`;
     }
-    const damage = Math.max(0, this.session.table.scores[PLAYER_SEAT]);
+    const myTotal = this.session.table.scores[PLAYER_SEAT];
+    const damage = Math.max(0, myTotal);
+    const belowZero = myTotal < 0 ? ' A score below 0 counts as 0, so no damage.' : '';
     return h('div', { class: 'hand-result' },
       h('h2', {}, headline),
       h('div', { class: 'result-standings' },
@@ -875,14 +907,71 @@ export class TableController {
         ),
         list,
       ),
+      breakdown,
       finished
-        ? h('p', {}, `You take ${damage} damage.`)
-        : h('p', { class: 'muted' }, `If the table ended now you would take ${damage} damage.`),
+        ? h('p', { class: 'result-damage' }, `You lose ${damage} HP, your total at this table.${belowZero}`)
+        : h('p', { class: 'result-damage muted' },
+          `The table goes on until someone reaches ${this.session.target}. Then you lose HP equal to your total`,
+          myTotal < 0 ? '.' : ` (${damage} right now).`,
+          belowZero),
       h('div', { class: 'actions' },
         finished
           ? h('button', { class: 'primary', onclick: () => this.leaveTable() }, 'Leave the table')
           : h('button', { class: 'primary', onclick: () => this.nextHand() }, 'Next hand'),
       ),
+    );
+  }
+
+  /** Why one seat scored what it did this hand, one line per card group or rule. */
+  private renderBreakdown(seat: number, points: number): HTMLElement[] {
+    const lines = explainHandScore(this.session.hand, this.session.rules, seat);
+    const who = seat === PLAYER_SEAT ? 'Your' : `${this.name(seat)}'s`;
+    const title = h('div', { class: 'breakdown-title' },
+      h('span', {}, `${who} points this hand`),
+      h('span', { class: 'breakdown-sum' }, signed(points)),
+    );
+    const body = lines.length === 0
+      ? [h('div', { class: 'breakdown-line muted' }, h('span', {}, 'No points taken.'), h('span', {}, ''))]
+      : lines.map((line) => this.renderBreakdownLine(line));
+    return [
+      title,
+      ...body,
+      h('div', { class: 'breakdown-hint' }, 'Tap a player above to see how they scored.'),
+    ];
+  }
+
+  private renderBreakdownLine(line: ScoreLine): HTMLElement {
+    let label: string;
+    let because: string[] = [];
+    switch (line.kind) {
+      case 'cards': {
+        const first = line.cards[0];
+        label = line.cards.length === 1
+          ? cardLabel(first)
+          : `${line.cards.length} × ${SUIT_SYMBOLS[first.suit]}`;
+        because = line.modifiers.map((name) => modifierLabel(name, line.cards));
+        break;
+      }
+      case 'adjustment': {
+        label = modifierLabel(line.modifier, []);
+        break;
+      }
+      case 'moonShot': {
+        label = '🌕 Shot the moon: the others take the points';
+        break;
+      }
+      case 'moon': {
+        label = `🌕 ${this.name(line.shooter)} shot the moon`;
+        because = line.modifiers;
+        break;
+      }
+    }
+    return h('div', { class: classes('breakdown-line', line.points < 0 && 'good', line.points > 0 && 'bad') },
+      h('span', { class: 'breakdown-label' },
+        label,
+        because.length > 0 ? h('span', { class: 'breakdown-because' }, ` · ${because.join(', ')}`) : null,
+      ),
+      h('span', { class: 'breakdown-points' }, signed(line.points)),
     );
   }
 
@@ -964,4 +1053,25 @@ function placeOf(scores: readonly number[], seat: number): number {
 function ordinal(place: number): string {
   const suffixes: Record<number, string> = { 1: 'st', 2: 'nd', 3: 'rd' };
   return `${place}${suffixes[place] ?? 'th'}`;
+}
+
+function signed(points: number): string {
+  if (points > 0) {
+    return `+${points}`;
+  }
+  if (points < 0) {
+    return `−${Math.abs(points)}`;
+  }
+  return '0';
+}
+
+/** Modifier names for display. Enchantments are named after their card ("Barbed 7H"), which the line already shows. */
+function modifierLabel(name: string, cards: readonly Card[]): string {
+  for (const card of cards) {
+    const suffix = ` ${cardId(card)}`;
+    if (name.endsWith(suffix)) {
+      return name.slice(0, -suffix.length);
+    }
+  }
+  return name;
 }

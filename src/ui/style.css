@@ -1340,6 +1340,8 @@ input {
 }
 
 .hand-result {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--gold-dark);
   border-radius: 14px;
@@ -1450,6 +1452,74 @@ input {
 
 .result-row.you {
   color: var(--gold);
+}
+
+.result-rows .result-row {
+  cursor: pointer;
+}
+
+.result-rows .result-row.selected {
+  box-shadow: inset 3px 0 0 var(--gold);
+  background: #22362c;
+}
+
+/* How the selected seat's hand score came about. */
+.result-breakdown {
+  text-align: left;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.8rem;
+  font-size: 0.9rem;
+}
+
+.breakdown-title,
+.breakdown-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.breakdown-title {
+  font-weight: 700;
+  padding-bottom: 0.3rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.breakdown-line {
+  padding: 0.15rem 0;
+}
+
+.breakdown-points,
+.breakdown-sum {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.breakdown-line.bad .breakdown-points {
+  color: var(--red-soft);
+}
+
+.breakdown-line.good .breakdown-points {
+  color: var(--good);
+}
+
+.breakdown-because {
+  color: var(--muted);
+}
+
+.breakdown-hint {
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.result-damage {
+  font-size: 0.9rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

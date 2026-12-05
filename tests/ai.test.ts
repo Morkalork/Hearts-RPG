@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_ARCHETYPES, ALL_QUIRKS, Personality, decidePass, decidePlay, decideIntent, simulateTable } from '../src/ai';
+import { decidePass, decidePlay, decideIntent, simulateTable } from '../src/ai';
 import { Rng, Rules, cardId, createHand, dealHand, legalPlays, playCard, submitPass } from '../src/engine';
 import { ALL_RELICS, relicModifiers } from '../src/content/relics';
 import { ALL_BOSSES, BOSSES } from '../src/content/bosses';
+import { randomPersonalities } from './helpers';
 
-function randomPersonalities(rng: Rng): Personality[] {
-  return [0, 1, 2, 3].map(() => ({
-    archetype: rng.pick(ALL_ARCHETYPES),
-    quirks: rng.sample(ALL_QUIRKS, rng.int(0, 2)),
-  }));
-}
 
 describe('AI', () => {
   it('only makes legal passes and plays for every archetype and quirk', () => {
