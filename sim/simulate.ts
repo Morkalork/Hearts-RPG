@@ -2,8 +2,12 @@
  * Headless balance harness. AI plays every seat, including the player's.
  *
  *   npm run sim            all reports
- *   npm run sim -- tables  one report (tables | archetypes | relics | runs)
+ *   npm run sim -- tables  one report (tables | archetypes | relics | runs | profiles)
+ *   SIM_RUNS=100 npm run sim -- profiles   fewer runs per profile (default 200)
  */
+import { BOONS, BoonId } from '../src/content/boons';
+import { FEATS, FeatId } from '../src/run';
+import { PROFILES, BOON_IDS, RunStats, simulateRun as simulateProfileRun } from './profiles';
 import { ALL_ARCHETYPES, COUNTER_PERSONALITY, Personality, simulateTable } from '../src/ai';
 import { PLAYER_SEAT, Rng } from '../src/engine';
 import { ALL_RELICS, RELICS, RelicId, relicModifiers } from '../src/content/relics';
@@ -182,11 +186,75 @@ function reportRuns(): void {
   console.log(`relics at end of run: avg ${mean(relicsAtEnd).toFixed(1)}`);
 }
 
+function reportProfiles(): void {
+  const count = Number(process.env.SIM_RUNS ?? 200);
+  console.log(`\n== Player profiles (${count} runs each, same seeds) ==`);
+  console.log('Card play uses the opponent archetypes; boon and relic tastes come from src/content/styles.ts.\n');
+  const header = ['profile', 'won', 'died a1/a2/a3', 'dmg table/elite/boss', 'moons', 'skip', 'replace', 'relics'];
+  const rows: string[][] = [];
+  const allTaken = new Map<BoonId, number>();
+  const featLines: string[] = [];
+  const boonLines: string[] = [];
+  for (const profile of PROFILES) {
+    const runs: RunStats[] = [];
+    for (let i = 0; i < count; i++) {
+      runs.push(simulateProfileRun(profile, 5000 + i));
+    }
+    const won = runs.filter((r) => r.won).length;
+    const died = [1, 2, 3].map((act) => runs.filter((r) => !r.won && r.act === act).length);
+    const dmg = (kind: 'table' | 'elite' | 'boss') => mean(runs.flatMap((r) => r.damage[kind])).toFixed(1);
+    const offers = runs.reduce((a, r) => a + r.offers, 0);
+    const skips = runs.reduce((a, r) => a + r.skips, 0);
+    const replaces = runs.reduce((a, r) => a + r.replaces, 0);
+    const hands = runs.reduce((a, r) => a + r.hands, 0);
+    rows.push([
+      profile.name,
+      `${((won / count) * 100).toFixed(0)}%`,
+      died.map((d) => `${((d / count) * 100).toFixed(0)}%`).join('/'),
+      `${dmg('table')}/${dmg('elite')}/${dmg('boss')}`,
+      (runs.reduce((a, r) => a + r.moons, 0) / count).toFixed(2),
+      `${offers === 0 ? 0 : ((skips / offers) * 100).toFixed(0)}%`,
+      `${offers === 0 ? 0 : ((replaces / offers) * 100).toFixed(0)}%`,
+      mean(runs.map((r) => r.relics)).toFixed(1),
+    ]);
+    const feats = (Object.keys(FEATS) as FeatId[])
+      .map((f) => `${FEATS[f].name} ${((runs.reduce((a, r) => a + r.feats[f], 0) / hands) * 100).toFixed(1)}`)
+      .join(', ');
+    featLines.push(`${profile.name.padEnd(13)} ${feats}`);
+    const taken = new Map<BoonId, number>();
+    for (const r of runs) {
+      for (const [id, n] of Object.entries(r.boonsTaken) as [BoonId, number][]) {
+        taken.set(id, (taken.get(id) ?? 0) + n);
+        allTaken.set(id, (allTaken.get(id) ?? 0) + n);
+      }
+    }
+    const top = [...taken].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, n]) => `${BOONS[id].name} ${n}`).join(', ');
+    boonLines.push(`${profile.name.padEnd(13)} ${top === '' ? '(none)' : top}`);
+  }
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i])).join('  ');
+  console.log(line(header));
+  for (const row of rows) {
+    console.log(line(row));
+  }
+  console.log('\nFeats per 100 hands:');
+  for (const l of featLines) {
+    console.log(l);
+  }
+  console.log('\nMost taken boons:');
+  for (const l of boonLines) {
+    console.log(l);
+  }
+  const never = BOON_IDS.filter((id) => !allTaken.has(id)).map((id) => BOONS[id].name);
+  console.log(`\nBoons no profile took: ${never.length === 0 ? 'none' : never.join(', ')}`);
+}
+
 const reports: Record<string, () => void> = {
   tables: reportTables,
   archetypes: reportArchetypes,
   relics: reportRelics,
   runs: reportRuns,
+  profiles: reportProfiles,
 };
 
 const requested = process.argv.slice(2);

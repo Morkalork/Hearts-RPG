@@ -234,6 +234,38 @@ consumables or information relics, so a human should do somewhat better.
   Iron Stomach 3, Thorns 2, Thick Skin 2. Lunatic, Ringleader and the
   information relics show nothing because the AI player cannot use them.
 
+### Player profiles
+
+`npm run sim -- profiles` (`SIM_RUNS` sets the runs per profile, default 200)
+plays whole runs in eight styles, defined in `sim/profiles.ts`. Card play is
+one of the opponent archetypes, the same AI you meet at the table. Boon and
+relic tastes come from `src/content/styles.ts` (`PLAY_STYLES`), one entry per
+archetype, so opponents can use the same lists once they pick boons. Path,
+rest, shop and skip habits are run choices only the player makes.
+
+| Profile | Card play | Boons | Path | Won (300 runs) |
+| --- | --- | --- | --- | --- |
+| Careful | Counter | rarest, skip when full | random | 75% |
+| Dodger | Coward | style, swaps weakest | avoids elites, rests often | 54% |
+| Moon shooter | Shark | style | seeks elites | 56% |
+| Aggressor | Bully | style | seeks elites | 27% |
+| Hoarder | Hoarder | style | random | 47% |
+| Greedy | Counter | gold boons | seeks shops, buys consumables | 64% |
+| Skipper | Counter | never takes one | random | 88% |
+| Replacer | Counter | always takes, always swaps | random | 77% |
+
+Findings:
+
+- **Skipping beats taking boons.** Skipper wins 88%, Careful (takes 3, then
+  skips) 75%. The 3 HP skip heal over about 30 offers a run is worth more than
+  any boon. The skip heal or the boons need tuning.
+- Card play matters most: the three Counter profiles that differ only in boons
+  win 75–88%; Bully card play wins 27%.
+- The Shark shoots about 2.8 moons a run, the others about 0.5.
+- Tell, Sleight and Second Sight are never taken: the AI cannot use information.
+- Feats per 100 hands, Counter play: Clean hand 29, Queen dodge 28,
+  Hunter's mark 20, Last laugh 3, Delivery 3, Moon shot 1, Spoiler 1.
+
 ### Changes from the plan made during the build
 
 - **Starting HP is 120**, not 150. At 150 the baseline AI won about 70% of runs.
