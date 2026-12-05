@@ -2,9 +2,11 @@ import {
   Card,
   CardId,
   HandResult,
+  HandState,
   PLAYER_SEAT,
   Rng,
   SEAT_COUNT,
+  TableEffect,
   TableState,
   cardId,
   createTable,
@@ -33,6 +35,24 @@ export interface PlayEvent {
   card: Card;
   quirk: QuirkId | null;
   trickComplete: boolean;
+}
+
+/**
+ * Everything needed to pick a table up where it was left, as plain data that
+ * survives JSON. The rules and modifiers are rebuilt from the table setup.
+ */
+export interface SessionSnapshot {
+  scores: number[];
+  hand: HandState;
+  results: HandResult[];
+  effects: TableEffect[];
+  finished: boolean;
+  intents: Intent[];
+  revealed: [number, QuirkId[]][];
+  knownCards: CardId[];
+  peekSeat: number | null;
+  lastResult: HandResult | null;
+  consumableUses: number;
 }
 
 /**
@@ -247,6 +267,51 @@ export class TableSession {
 
   get finished(): boolean {
     return this.table.finished;
+  }
+
+  // -------------------------------------------------------------------------
+  // Saving
+  // -------------------------------------------------------------------------
+
+  snapshot(): SessionSnapshot {
+    return structuredClone({
+      scores: this.table.scores,
+      hand: this.table.hand,
+      results: this.table.results,
+      effects: this.table.effects,
+      finished: this.table.finished,
+      intents: this.intents,
+      revealed: [...this.revealed].map(([seat, quirks]): [number, QuirkId[]] => [seat, [...quirks]]),
+      knownCards: [...this.knownCards],
+      peekSeat: this.peekSeat,
+      lastResult: this.lastResult,
+      consumableUses: this.consumableUses,
+    });
+  }
+
+  /** Puts a session built from the same setup back to a saved point. */
+  restore(saved: SessionSnapshot): void {
+    const data = structuredClone(saved);
+    if (data.scores.length !== SEAT_COUNT || data.hand.hands.length !== SEAT_COUNT) {
+      throw new Error('Saved table does not match this table');
+    }
+    this.table = {
+      ...this.table,
+      scores: data.scores,
+      hand: data.hand,
+      results: data.results,
+      effects: data.effects,
+      finished: data.finished,
+    };
+    this.intents = data.intents;
+    this.revealed.clear();
+    for (const [seat, quirks] of data.revealed) {
+      this.revealed.set(seat, new Set(quirks));
+    }
+    this.knownCards = new Set(data.knownCards);
+    this.peekSeat = data.peekSeat;
+    this.lastResult = data.lastResult;
+    this.consumableUses = data.consumableUses;
   }
 
   /** Plays the rest of the table with the AI in every seat (used by the simulator). */

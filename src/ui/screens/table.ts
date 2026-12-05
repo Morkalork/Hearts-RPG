@@ -23,7 +23,7 @@ import {
   passTarget,
   passableCards,
 } from '../../engine';
-import { QuirkReveal, RunState, TableSession, TableSetup, buildTableSetup, finishTable, spendConsumable } from '../../run';
+import { QuirkReveal, RunState, SessionSnapshot, TableSession, TableSetup, buildTableSetup, finishTable, spendConsumable } from '../../run';
 import { renderCard, renderCardBack } from '../cards';
 import { classes, delay, h } from '../dom';
 import { SPEED_TIMINGS, Speed } from '../settings';
@@ -32,6 +32,22 @@ import { runHeader } from './common';
 
 /** Pause before the hand result totals start counting, in milliseconds. */
 const COUNT_UP_DELAY = 350;
+
+const TABLE_SAVE_VERSION = 1;
+
+/** A table in progress, as stored between page loads. */
+interface TableSave {
+  version: number;
+  nodeId: string;
+  seed: number;
+  /** Who sits at the table, to catch a save from a different table. */
+  seats: string[];
+  session: SessionSnapshot;
+  handResult: HandResult | null;
+  autoFinishing: boolean;
+  received: CardId[];
+  log: string[];
+}
 
 const SEAT_POSITIONS = ['bottom', 'left', 'top', 'right'] as const;
 const DIRECTION_LABEL = { left: 'left', right: 'right', across: 'across', hold: 'hold' } as const;
@@ -70,7 +86,65 @@ export class TableController {
     this.run = built.run;
     this.setup = built.setup;
     this.session = new TableSession(built.setup, run.relics);
-    this.introLog();
+    if (!this.restore()) {
+      this.introLog();
+      this.persist();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Saving
+  // -------------------------------------------------------------------------
+
+  private seatIds(): string[] {
+    return this.setup.seats.map((seat) => seat.profile.id);
+  }
+
+  /** Saves the table as it stands, so a reload picks up at the same card. */
+  private persist(): void {
+    const save: TableSave = {
+      version: TABLE_SAVE_VERSION,
+      nodeId: this.setup.nodeId,
+      seed: this.setup.config.seed,
+      seats: this.seatIds(),
+      session: this.session.snapshot(),
+      handResult: this.handResult,
+      autoFinishing: this.autoFinishing,
+      received: [...this.received],
+      log: this.log,
+    };
+    this.app.saveTable(save);
+  }
+
+  /** Picks up a saved table if it belongs to this one. Returns false to start fresh. */
+  private restore(): boolean {
+    const saved = this.app.savedTable() as Partial<TableSave> | null;
+    if (saved === null || typeof saved !== 'object') {
+      return false;
+    }
+    const sameTable = saved.version === TABLE_SAVE_VERSION
+      && saved.nodeId === this.setup.nodeId
+      && saved.seed === this.setup.config.seed
+      && Array.isArray(saved.seats)
+      && saved.seats.join('|') === this.seatIds().join('|');
+    if (!sameTable || saved.session === undefined) {
+      return false;
+    }
+    const fresh = this.session.snapshot();
+    try {
+      this.session.restore(saved.session);
+      // Touch the restored state the way a render would, so a broken save fails here.
+      this.session.playerLegal();
+      this.session.isSettled();
+    } catch {
+      this.session.restore(fresh);
+      return false;
+    }
+    this.handResult = saved.handResult ?? null;
+    this.autoFinishing = saved.autoFinishing === true;
+    this.received = new Set(saved.received ?? []);
+    this.log = Array.isArray(saved.log) ? saved.log : [];
+    return true;
   }
 
   private get timing() {
@@ -135,6 +209,10 @@ export class TableController {
     const { event, reveal } = this.session.step(card);
     this.lastPlay = { seat: event.seat, id: cardId(event.card) };
     this.logReveal(reveal);
+    if (event.trickComplete) {
+      this.received.clear();
+    }
+    this.persist();
     if (!wasBroken && this.session.hand.heartsBroken) {
       this.announceHeartsBroken(event.seat, event.card);
     }
@@ -256,6 +334,7 @@ export class TableController {
           this.handResult = this.session.finishHand();
           this.autoFinishing = false;
           this.describeResult(this.handResult);
+          this.persist();
           break;
         }
         if (hand.phase !== 'playing') {
@@ -301,6 +380,7 @@ export class TableController {
     }
     this.autoFinishing = true;
     this.addLog('You let the rest of the hand play out.');
+    this.persist();
     void this.advance();
   }
 
@@ -330,6 +410,7 @@ export class TableController {
     for (const reveal of reveals) {
       this.logReveal(reveal);
     }
+    this.persist();
     void this.reviewPass();
   }
 
@@ -385,12 +466,14 @@ export class TableController {
     } else {
       this.addLog(`Hand ${this.session.hand.handNumber + 1}: pass ${direction}.`);
     }
+    this.persist();
     this.app.render();
   }
 
   private leaveTable(): void {
     const result = finishTable(this.run, this.setup, { table: this.session.table, revealed: this.session.revealed });
     this.app.table = null;
+    this.app.saveTable(null);
     this.app.setRun(result);
   }
 
@@ -408,6 +491,7 @@ export class TableController {
     this.run = spendConsumable(this.run, index);
     this.baseRun = spendConsumable(this.baseRun, index);
     this.app.closeModal();
+    this.persist();
     this.app.setRun(this.baseRun);
   }
 

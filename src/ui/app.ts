@@ -11,6 +11,7 @@ import { renderEvent } from './screens/event';
 import { renderEnd } from './screens/end';
 
 const SAVE_KEY = 'hearts-rpg-run';
+const TABLE_SAVE_KEY = 'hearts-rpg-table';
 
 export type ScreenName = 'title' | 'map' | 'table' | 'reward' | 'shop' | 'rest' | 'event' | 'end';
 
@@ -52,9 +53,27 @@ export class App {
   private save(): void {
     if (this.run === null || this.run.status !== 'active') {
       storageSet(SAVE_KEY, null);
+      storageSet(TABLE_SAVE_KEY, null);
       return;
     }
     storageSet(SAVE_KEY, JSON.stringify(this.run));
+  }
+
+  /** The table in progress, saved separately because it changes with every card. */
+  savedTable(): unknown {
+    const raw = storageGet(TABLE_SAVE_KEY);
+    if (raw === null) {
+      return null;
+    }
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return null;
+    }
+  }
+
+  saveTable(table: object | null): void {
+    storageSet(TABLE_SAVE_KEY, table === null ? null : JSON.stringify(table));
   }
 
   updateSettings(patch: Partial<Settings>): void {
@@ -70,6 +89,7 @@ export class App {
   newRun(seed?: number): void {
     const actual = seed ?? Math.floor(Math.random() * 1_000_000_000);
     this.table = null;
+    this.saveTable(null);
     this.eventMessage = null;
     this.onTitle = false;
     this.setRun(createRun(actual));

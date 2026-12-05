@@ -36,6 +36,41 @@ describe('map', () => {
   });
 });
 
+describe('saving a table', () => {
+  it('resumes mid-hand from a JSON snapshot and plays out the same', () => {
+    let run = createRun(321);
+    const first = availableNodes(run.map, null)[0];
+    run = moveTo(run, first.id);
+    const original = new TableSession(buildTableSetup(run, first.id).setup, run.relics);
+    original.passCards(original.suggestedPass());
+    for (let i = 0; i < 18; i++) {
+      original.step();
+    }
+    const saved = JSON.parse(JSON.stringify(original.snapshot())) as ReturnType<TableSession['snapshot']>;
+
+    const resumed = new TableSession(buildTableSetup(run, first.id).setup, run.relics);
+    resumed.restore(saved);
+    expect(resumed.hand).toEqual(original.hand);
+    expect(resumed.intents).toEqual(original.intents);
+    expect(resumed.revealed).toEqual(original.revealed);
+
+    original.autoPlayTable();
+    resumed.autoPlayTable();
+    expect(resumed.table.scores).toEqual(original.table.scores);
+    expect(resumed.table.results).toEqual(original.table.results);
+    expect(resumed.table.effects).toEqual(original.table.effects);
+  });
+
+  it('refuses a snapshot that is not a four-seat table', () => {
+    let run = createRun(321);
+    const first = availableNodes(run.map, null)[0];
+    run = moveTo(run, first.id);
+    const session = new TableSession(buildTableSetup(run, first.id).setup, run.relics);
+    const broken = { ...session.snapshot(), scores: [0, 0] };
+    expect(() => session.restore(broken)).toThrow();
+  });
+});
+
 describe('run', () => {
   it('plays a table, deals damage and offers a reward', () => {
     let run = createRun(123);
