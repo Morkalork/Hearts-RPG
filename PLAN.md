@@ -254,3 +254,149 @@ consumables or information relics, so a human should do somewhat better.
 - Playtest relic strength: Lucky Jack looks too strong, and Ringleader and
   Lunatic need a human to judge.
 - Milestone 8: run history, unlocks, sound and an art pass.
+
+## 11. Plan: table boons and hand feats
+
+### Why
+
+A Slay the Spire fight is a few minutes long. A table here is 4–6 hands (a
+boss table about 9), and today nothing changes between the first hand and the
+last. Run-long relics are the only build, and they arrive slowly. The idea is
+to give every table its own small arc: you earn things *during* the table and
+lose them when you leave it, so each table is a fresh mini-build on top of the
+run-long one.
+
+Two pieces, both present at every table of the game:
+
+1. **Hand feats**: things you pull off in a single hand (a clean hand, a moon
+   shot, and so on). Always on, always the same list, so players learn them.
+2. **Table boons**: after each hand you choose one of three boons. A boon lasts
+   until the table ends. Feats make the offer better.
+
+### Hand feats
+
+Checked when a hand is scored. Each one shows on the hand result screen with
+a short line ("✨ Clean hand: you took no points").
+
+| Feat | Condition | Effect on the next boon offer |
+| --- | --- | --- |
+| Clean hand | You took 0 points (before relic adjustments) | One offer is Rare |
+| Moon shot | You shot the moon | One offer is Legendary, plus 25 gold |
+| Spoiler | Someone was going for the moon, and you took a point card to stop it | One extra choice (4 instead of 3) |
+| Queen dodge | The Queen of Spades was passed to you or dealt to you, and someone else took it | One offer is Rare |
+| Delivery | You played the Queen onto a trick taken by the table leader (the lowest score) | 10 gold |
+| Last laugh | You won the last trick without taking points | One free reroll of the offer |
+| Hunter's mark | An opponent hunting you took more points than you | One offer is Rare |
+
+Only the player earns feats in the first version. Feats stack: a clean hand
+plus last laugh gives a Rare slot and a reroll.
+
+### Table boons
+
+After every hand except the last, the result screen shows three boon cards
+under the standings. Pick one (or skip for 10 gold). Then press Next hand.
+Boons lose their effect when the table ends.
+
+Rules:
+
+- **At most 3 active boons.** Picking a fourth means replacing one. Without a
+  cap, a 9-hand boss table would end with 8 boons.
+- **Rarity:** Common, Rare and Legendary. A normal offer is three Commons,
+  with a small chance of a Rare. Feats upgrade slots as in the table above.
+- **No duplicates** of a boon already active, except ones marked as stacking.
+- **Seeded** from the table seed and hand number, like the deal, so a saved
+  table reloads with the same offer.
+
+#### Kinds of boon, with examples
+
+**Card boons** (one card, or one suit, changes value for you):
+
+- *Lucky Draw* (C): pick a card from your hand; it is worth −3 to you this table.
+- *Soft Hearts* (C): the first heart you take each hand scores 0.
+- *Queen's Favour* (R): the Queen of Spades is worth 5 to you.
+- *Thorned Suit* (R): pick a suit; hearts you play onto tricks of that suit that an opponent wins are worth double to them.
+- *Crown Jewel* (L): the Jack of Diamonds is worth −10 to you.
+
+**Action boons** (reward playing a certain way):
+
+- *Clean Sweep* (C): each trick you win with no points takes 1 off your hand score (minimum 0).
+- *Cutpurse* (C): 3 gold for each clean trick you win.
+- *First Blood* (C): if you win the first trick of a hand, take 2 off your score.
+- *Last Word* (R): points in the last trick do not count for you.
+- *Dead Weight* (R): when you play the Queen onto someone else's trick, they take 5 more.
+
+**Information boons**:
+
+- *Tell* (C): one opponent's hidden quirk is revealed now.
+- *Sleight* (C): see one random card from each opponent's hand at the start of each hand.
+- *Second Sight* (R): you always know who holds the Queen of Spades.
+
+**Rule boons**:
+
+- *Free Lead* (R): you may lead hearts before they are broken.
+- *Overreach* (L): your moon shots give 39 to everyone else.
+- *Quiet Table* (R): no passing for the rest of the table (good if you like your hands).
+
+**Gambles** (an upside with a cost):
+
+- *All In* (R): hearts are worth 2 to you, but a clean hand gives −10.
+- *Glass Jaw* (C): 15 gold now; the Queen is worth 3 more to you.
+
+About half of these are short-lived versions of existing relics. That makes
+them cheap to build, since they are the same Modifier objects, and it lets a
+player try a relic idea for one table. Relic boons must not be offered when
+the player already owns that relic.
+
+### What changes elsewhere
+
+- **Relics become rarer and stronger.** With boons carrying the moment-to-moment
+  variety, relics can be the long-term spine. Proposal: elites and bosses still
+  give relics, normal tables give gold and consumables. Revisit after playtesting.
+- **Table length stays at 50.** Boons give a 4–6 hand table 3–5 choices, which
+  is about right. Boss tables at 100 lean on the cap of 3.
+- **Opponent feats (later).** Opponents earning their own small boons ("Wren
+  is emboldened after her moon shot: her hearts are worth double for the rest
+  of the table") would fit "getting to know them", but it doubles the content
+  to balance. Leave it for a second pass.
+
+### Technical approach
+
+- **Engine:** `TableState` gains `boons: ActiveBoon[]` and `pendingOffer: BoonOffer | null`.
+  `table.rules` is rebuilt from the base modifiers plus the boons' modifiers
+  whenever a boon is added or replaced. Boon modifiers have owner 0 and
+  priority 25 (after relics).
+- **Feats:** a pure `detectFeats(hand, result, rules, intents)` in the engine,
+  with unit tests for each feat.
+- **Content:** `src/content/boons.ts`, shaped like relics: id, name, rarity,
+  description, `modifier(owner, choice)`, and an optional `choice` (a card or
+  a suit the player picks when taking it).
+- **Offer:** `rollOffer(seed, handNumber, feats, active)` in `src/run/`, seeded.
+- **Session:** `TableSession.chooseBoon(index, choice?)`, `rerollOffer()`,
+  `skipOffer()`. The table save (already written after every card) includes
+  boons and the pending offer.
+- **UI:** a boon picker in the hand result overlay. Active boons appear as
+  chips by "You", and tap to explain like relics. A feat banner on the result
+  screen.
+- **Simulation:** the player AI picks boons with a simple value estimate. Report
+  win rate, points per table and how often each boon is picked. Compare
+  against the build without boons.
+
+### Milestones
+
+1. **Engine plumbing:** table-scoped modifiers and rules rebuild, save format,
+   tests. No content yet.
+2. **Feats:** detection for the seven feats, with tests, shown on the result screen.
+3. **First boons:** 10 Commons and 4 Rares, the picker UI and the active boon chips.
+4. **Balance:** simulation with the boon-picking AI, the cap, and offer odds. Retune
+   starting HP and relic rewards if needed.
+5. **Full content:** Legendaries, gambles, choice-based boons (pick a card or suit).
+6. **Later:** opponent feats and boons; rework relic rewards.
+
+### Open questions
+
+- **A boon after every hand, or only after a feat?** Recommendation: every hand,
+  with feats improving the offer. Every hand gives a steady rhythm; feat-only
+  means many hands give nothing.
+- **Cap of 3 active boons**, or let them stack and make offers smaller instead?
+- **Skip reward:** 10 gold, or a small heal?
+- **Relic rewards at normal tables:** keep, or move to elites and bosses only?
