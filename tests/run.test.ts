@@ -6,11 +6,13 @@ import {
   buildTableSetup,
   claimReward,
   createRun,
+  findNode,
   finishTable,
   generateMap,
   moveTo,
   needsTable,
 } from '../src/run';
+import type { ActMap } from '../src/run';
 
 describe('map', () => {
   it('connects every node and ends in a single boss', () => {
@@ -33,6 +35,83 @@ describe('map', () => {
       }
       expect(map.rows[0].every((n) => n.type === 'table')).toBe(true);
     }
+  });
+});
+
+describe('map node types', () => {
+  const maps = Array.from({ length: 300 }, (_, i) => generateMap(i, 1 + (i % 3), 'widow'));
+  const middleOf = (map: ActMap) => map.rows.slice(1, map.rows.length - 2).flat();
+  const count = (map: ActMap, type: string) => middleOf(map).filter((n) => n.type === type).length;
+
+  it('gives every act 3-4 elites, 1-3 shops and 1-2 rests before the last row', () => {
+    for (const map of maps) {
+      expect(count(map, 'elite')).toBeGreaterThanOrEqual(3);
+      expect(count(map, 'elite')).toBeLessThanOrEqual(4);
+      expect(count(map, 'shop')).toBeGreaterThanOrEqual(1);
+      expect(count(map, 'shop')).toBeLessThanOrEqual(3);
+      expect(count(map, 'rest')).toBeGreaterThanOrEqual(1);
+      expect(count(map, 'rest')).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('keeps the first two rows and the last two fixed', () => {
+    for (const map of maps) {
+      const last = map.rows.length - 1;
+      expect(map.rows[0].every((n) => n.type === 'table')).toBe(true);
+      expect(map.rows[1].every((n) => n.type === 'table' || n.type === 'event')).toBe(true);
+      expect(map.rows[last - 1].every((n) => n.type === 'rest')).toBe(true);
+      expect(map.rows[last][0].type).toBe('boss');
+    }
+  });
+
+  it('never puts an elite, shop or rest straight after another of the same kind', () => {
+    for (const map of maps) {
+      const middle = middleOf(map);
+      for (const node of middle) {
+        for (const id of node.next) {
+          const child = findNode(map, id);
+          if (child.row < map.rows.length - 2 && ['elite', 'shop', 'rest'].includes(node.type)) {
+            expect(child.type).not.toBe(node.type);
+          }
+        }
+      }
+    }
+  });
+
+  it('usually follows an elite with a chance to rest', () => {
+    let rests = 0;
+    let afterElite = 0;
+    for (const map of maps) {
+      for (const node of middleOf(map).filter((n) => n.type === 'rest')) {
+        rests++;
+        if (map.rows.flat().some((p) => p.type === 'elite' && p.next.includes(node.id))) {
+          afterElite++;
+        }
+      }
+    }
+    expect(afterElite / rests).toBeGreaterThan(0.6);
+  });
+
+  it('rarely lets a path go more than four tables and events in a row', () => {
+    let tooLong = 0;
+    for (const map of maps) {
+      const run = new Map<string, number>();
+      for (const row of map.rows) {
+        for (const node of row) {
+          const parents = map.rows.flat().filter((p) => p.next.includes(node.id));
+          const before = Math.max(0, ...parents.map((p) => run.get(p.id) ?? 0));
+          run.set(node.id, node.type === 'table' || node.type === 'event' ? before + 1 : 0);
+        }
+      }
+      if (Math.max(...run.values()) > 4) {
+        tooLong++;
+      }
+    }
+    expect(tooLong).toBeLessThanOrEqual(1);
+  });
+
+  it('is the same for the same seed', () => {
+    expect(generateMap(77, 2, 'widow')).toEqual(generateMap(77, 2, 'widow'));
   });
 });
 
