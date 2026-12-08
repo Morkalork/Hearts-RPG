@@ -1137,6 +1137,25 @@ input {
   box-shadow: none;
 }
 
+.taken-hearts.pulse,
+.taken-queen.pulse {
+  animation: taken-pulse 650ms ease-out both;
+}
+
+@keyframes taken-pulse {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.4);
+    filter: brightness(1.35);
+  }
+  100% {
+    transform: scale(1);
+    filter: none;
+  }
+}
+
 .taken-queen {
   background: var(--card);
   color: var(--card-black);
@@ -2290,7 +2309,9 @@ input {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hearts-broken-banner {
+  .hearts-broken-banner,
+  .taken-hearts.pulse,
+  .taken-queen.pulse {
     animation: none;
   }
 }
