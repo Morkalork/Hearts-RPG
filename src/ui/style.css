@@ -1645,6 +1645,20 @@ input {
   margin-bottom: 0.8rem;
 }
 
+.boon-standing {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+.boon-standing.good {
+  color: var(--gold);
+}
+
+.boon-standing.bad {
+  color: var(--red-soft);
+}
+
 .boon-offer-title {
   font-weight: 700;
   margin-bottom: 0.4rem;

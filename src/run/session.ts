@@ -65,6 +65,33 @@ export interface SessionSnapshot {
   offer?: BoonOffer | null;
   lastFeats?: FeatId[];
   scoredWith?: BoonInstance[];
+  /** Added with placement-based offers; missing in older saves. */
+  lastStanding?: HandStanding | null;
+  lostBoon?: BoonInstance | null;
+}
+
+/** How you placed in the last hand, by points taken in that hand alone. */
+export type HandStanding = 'best' | 'second' | 'middle' | 'worst';
+
+/**
+ * Best (ties included) gets a full boon offer, second a Common-only offer,
+ * anyone else none. Taking the most points of anyone loses a random boon.
+ */
+export function handStanding(points: readonly number[], seat: number): HandStanding {
+  const mine = points[seat];
+  const others = points.filter((_, s) => s !== seat);
+  const better = others.filter((p) => p < mine).length;
+  const worse = others.filter((p) => p > mine).length;
+  if (better === 0) {
+    return 'best';
+  }
+  if (worse === 0) {
+    return 'worst';
+  }
+  if (better === 1) {
+    return 'second';
+  }
+  return 'middle';
 }
 
 /** What skipping the boon offer gives: healing if you need it, gold if not. */
@@ -94,6 +121,10 @@ export class TableSession {
   offer: BoonOffer | null = null;
   /** Feats earned in the last scored hand. */
   lastFeats: FeatId[] = [];
+  /** How you placed in the last scored hand. */
+  lastStanding: HandStanding | null = null;
+  /** The boon taken away for the worst hand, if any. */
+  lostBoon: BoonInstance | null = null;
   /** Boons that were active when the last hand was scored, to explain that score later. */
   private scoredWith: BoonInstance[] = [];
   private consumableUses = 0;
@@ -315,8 +346,18 @@ export class TableSession {
       this.table = withEffects(this.table, [{ type: 'gold', seat: PLAYER_SEAT, amount: boost.gold, source: sources }]);
     }
     this.offer = null;
+    this.lostBoon = null;
+    this.lastStanding = handStanding(result.points, PLAYER_SEAT);
     if (!this.table.finished) {
-      this.offer = rollOffer(this.offerContext(boost));
+      if (this.lastStanding === 'worst' && this.boons.length > 0) {
+        const rng = new Rng(deriveSeed(this.setup.config.seed, `lose-boon-${result.handNumber}`));
+        const index = rng.int(0, this.boons.length - 1);
+        this.lostBoon = this.boons[index];
+        this.setBoons(this.boons.filter((_, i) => i !== index));
+      }
+      if (this.lastStanding === 'best' || this.lastStanding === 'second') {
+        this.offer = rollOffer(this.offerContext(boost));
+      }
     }
     return result;
   }
@@ -329,6 +370,7 @@ export class TableSession {
       active: this.boons,
       relics: this.relics,
       canTell: this.hiddenQuirks().length > 0,
+      commonOnly: this.lastStanding !== 'best',
     };
   }
 
@@ -486,6 +528,8 @@ export class TableSession {
       offer: this.offer,
       lastFeats: this.lastFeats,
       scoredWith: this.scoredWith,
+      lastStanding: this.lastStanding,
+      lostBoon: this.lostBoon,
     });
   }
 
@@ -515,6 +559,8 @@ export class TableSession {
     this.setBoons((data.boons ?? []).filter((b) => BOONS[b.id] !== undefined));
     this.offer = data.offer ?? null;
     this.lastFeats = data.lastFeats ?? [];
+    this.lastStanding = data.lastStanding ?? null;
+    this.lostBoon = data.lostBoon !== undefined && data.lostBoon !== null && BOONS[data.lostBoon.id] !== undefined ? data.lostBoon : null;
     this.scoredWith = (data.scoredWith ?? data.boons ?? []).filter((b) => BOONS[b.id] !== undefined);
   }
 

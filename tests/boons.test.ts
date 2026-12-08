@@ -23,6 +23,7 @@ import {
   createRun,
   detectFeats,
   featBoost,
+  handStanding,
   moveTo,
   rollOffer,
 } from '../src/run';
@@ -134,6 +135,16 @@ describe('boon offers', () => {
     }
   });
 
+  it('offers only Common boons when asked, whatever the feats', () => {
+    for (let seed = 0; seed < 100; seed++) {
+      const offer = rollOffer({ ...ctx, seed, commonOnly: true, boost: { ...none, legendary: 1, rare: 2, extra: 1 } });
+      expect(offer.options.length).toBeGreaterThan(0);
+      for (const boon of offer.options) {
+        expect(BOONS[boon.id].rarity).toBe('common');
+      }
+    }
+  });
+
   it('never offers an active boon, a boon for a relic you own, or Tell with nothing to tell', () => {
     for (let seed = 0; seed < 200; seed++) {
       const offer = rollOffer({
@@ -225,11 +236,76 @@ describe('boons at the table', () => {
     s.finishHand();
   }
 
-  it('offers a boon after each hand but the last, and waits for a choice', () => {
+  /** Plays hands, passing on any offer, until one comes with an offer. False if the table ended first. */
+  function playUntilOffer(s: TableSession): boolean {
+    for (let guard = 0; guard < 30; guard++) {
+      playHand(s);
+      if (s.finished) {
+        return false;
+      }
+      if (s.offer !== null) {
+        return true;
+      }
+      s.nextHand();
+    }
+    return false;
+  }
+
+  it('ranks your hand by the points taken in it, ties counting as the better place', () => {
+    expect(handStanding([0, 5, 8, 13], 0)).toBe('best');
+    expect(handStanding([0, 0, 13, 13], 1)).toBe('best');
+    expect(handStanding([5, 0, 8, 13], 0)).toBe('second');
+    expect(handStanding([8, 0, 5, 13], 0)).toBe('middle');
+    expect(handStanding([13, 0, 5, 8], 0)).toBe('worst');
+    expect(handStanding([13, 0, 0, 13], 0)).toBe('worst');
+    expect(handStanding([0, 26, 26, 26], 0)).toBe('best');
+    expect(handStanding([26, 0, 26, 26], 0)).toBe('worst');
+  });
+
+  it('offers any rarity for the best hand, Commons for second, nothing otherwise, and takes a boon for the worst', () => {
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 12; seed++) {
+      const s = session(seed);
+      for (let guard = 0; guard < 30; guard++) {
+        const before = [...s.boons];
+        playHand(s);
+        if (s.finished) {
+          break;
+        }
+        const standing = s.lastStanding;
+        expect(standing).toBe(handStanding(s.lastResult?.points ?? [], 0));
+        seen.add(standing ?? '');
+        if (standing === 'best' || standing === 'second') {
+          expect(s.offer).not.toBeNull();
+          if (standing === 'second') {
+            expect(s.offer?.options.every((b) => BOONS[b.id].rarity === 'common')).toBe(true);
+          }
+        } else {
+          expect(s.offer).toBeNull();
+        }
+        if (standing === 'worst' && before.length > 0) {
+          expect(s.boons).toHaveLength(before.length - 1);
+          expect(before).toContainEqual(s.lostBoon);
+        } else {
+          expect(s.boons).toEqual(before);
+          expect(s.lostBoon).toBeNull();
+        }
+        if (s.offer !== null) {
+          if (s.boonsFull) {
+            s.chooseBoon(0, 0);
+          } else {
+            s.chooseBoon(0);
+          }
+        }
+        s.nextHand();
+      }
+    }
+    expect([...seen].sort()).toEqual(['best', 'middle', 'second', 'worst']);
+  });
+
+  it('offers a boon after a good hand, and waits for a choice', () => {
     const s = session();
-    playHand(s);
-    expect(s.finished).toBe(false);
-    expect(s.offer).not.toBeNull();
+    expect(playUntilOffer(s)).toBe(true);
     expect(() => s.nextHand()).toThrow();
     s.chooseBoon(0);
     expect(s.boons).toHaveLength(1);
@@ -238,18 +314,21 @@ describe('boons at the table', () => {
   });
 
   it('caps active boons and asks which one to replace', () => {
-    const s = session(9);
-    for (let i = 0; i < BALANCE.boonCap; i++) {
-      playHand(s);
-      if (s.finished) {
-        return;
+    // Boons can be lost on a bad hand, so keep going until the cap is reached.
+    let s: TableSession | null = null;
+    for (let seed = 1; seed < 40 && s === null; seed++) {
+      const candidate = session(seed);
+      while (playUntilOffer(candidate)) {
+        if (candidate.boonsFull) {
+          s = candidate;
+          break;
+        }
+        candidate.chooseBoon(0);
+        candidate.nextHand();
       }
-      s.chooseBoon(0);
-      s.nextHand();
     }
-    playHand(s);
-    if (s.finished) {
-      return;
+    if (s === null) {
+      throw new Error('No table reached the boon cap');
     }
     expect(s.boonsFull).toBe(true);
     expect(() => s.chooseBoon(0)).toThrow();
@@ -263,7 +342,7 @@ describe('boons at the table', () => {
 
   it('skipping heals when you would not be at full HP, and pays gold when you would', () => {
     const s = session();
-    playHand(s);
+    expect(playUntilOffer(s)).toBe(true);
     expect(s.skipReward(50, 120)).toEqual({ kind: 'heal', amount: BALANCE.boonSkipHeal });
     const full = s.skipReward(120 + Math.max(0, s.table.scores[0]), 120);
     expect(full).toEqual({ kind: 'gold', amount: BALANCE.boonSkipGold });
@@ -273,7 +352,7 @@ describe('boons at the table', () => {
 
   it('saves and restores boons, the offer and the rules they change', () => {
     const original = session(11);
-    playHand(original);
+    expect(playUntilOffer(original)).toBe(true);
     original.chooseBoon(0);
     original.nextHand();
     playHand(original);
@@ -282,6 +361,8 @@ describe('boons at the table', () => {
     resumed.restore(saved);
     expect(resumed.boons).toEqual(original.boons);
     expect(resumed.offer).toEqual(original.offer);
+    expect(resumed.lastStanding).toEqual(original.lastStanding);
+    expect(resumed.lostBoon).toEqual(original.lostBoon);
     expect(resumed.table.extraModifiers.map((m) => m.id)).toEqual(original.table.extraModifiers.map((m) => m.id));
     original.autoPlayTable(60, 120);
     resumed.autoPlayTable(60, 120);

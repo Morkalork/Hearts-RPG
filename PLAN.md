@@ -329,11 +329,18 @@ plus last laugh gives a Rare slot and a reroll.
 
 ### Table boons
 
-After every hand except the last, the result screen shows three boon cards
+After every hand except the last, the result screen can show three boon cards
 under the standings. Pick one (or skip for 10 gold). Then press Next hand.
 Boons lose their effect when the table ends.
 
 Rules:
+
+- **Placement decides the offer**, ranked by the points each seat took in that
+  hand (ties share the better place):
+  - best hand: a normal offer, any rarity;
+  - second best: an offer of Commons only, feats or not;
+  - third: no offer;
+  - worst: no offer, and you lose one of your boons at random.
 
 - **At most 3 active boons.** Picking a fourth means replacing one. Without a
   cap, a 9-hand boss table would end with 8 boons.

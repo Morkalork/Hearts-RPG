@@ -21,6 +21,8 @@ export interface OfferContext {
   relics: readonly OwnedRelic[];
   /** False when every opponent quirk is already known, so Tell would do nothing. */
   canTell: boolean;
+  /** Only Common boons, for a hand you finished second in. */
+  commonOnly?: boolean;
 }
 
 const RARITY_ORDER: readonly BoonRarity[] = ['common', 'rare', 'legendary'];
@@ -54,7 +56,9 @@ export function rollOffer(ctx: OfferContext, attempt = 0): BoonOffer {
   const slots = 3 + ctx.boost.extra;
   const rarities: BoonRarity[] = [];
   for (let i = 0; i < slots; i++) {
-    if (i < ctx.boost.legendary) {
+    if (ctx.commonOnly === true) {
+      rarities.push('common');
+    } else if (i < ctx.boost.legendary) {
       rarities.push('legendary');
     } else if (i < ctx.boost.legendary + ctx.boost.rare) {
       rarities.push('rare');
@@ -78,7 +82,8 @@ export function rollOffer(ctx: OfferContext, attempt = 0): BoonOffer {
     }
     // Prefer the slot's rarity; otherwise the nearest one, lower first.
     const want = RARITY_ORDER.indexOf(rarity);
-    const order = [...RARITY_ORDER].sort((a, b) => {
+    const allowed = ctx.commonOnly === true ? (['common'] as const) : RARITY_ORDER;
+    const order = [...allowed].sort((a, b) => {
       const da = Math.abs(RARITY_ORDER.indexOf(a) - want);
       const db = Math.abs(RARITY_ORDER.indexOf(b) - want);
       return da - db || RARITY_ORDER.indexOf(a) - RARITY_ORDER.indexOf(b);

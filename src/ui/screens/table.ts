@@ -35,7 +35,7 @@ import {
   finishTable,
   spendConsumable,
 } from '../../run';
-import { BOONS, BoonInstance, boonDescription } from '../../content/boons';
+import { BOONS, BoonInstance, boonDescription, boonName } from '../../content/boons';
 import { renderCard, renderCardBack } from '../cards';
 import { classes, delay, h } from '../dom';
 import { SPEED_TIMINGS, Speed } from '../settings';
@@ -373,6 +373,10 @@ export class TableController {
     }
     for (const feat of this.session.lastFeats) {
       this.addLog(`${FEATS[feat].icon} Feat: ${FEATS[feat].name}. ${FEATS[feat].reward}`);
+    }
+    const lost = this.session.lostBoon;
+    if (lost !== null) {
+      this.addLog(`💔 Worst hand at the table: you lost ${BOONS[lost.id].icon} ${boonName(lost)}.`);
     }
   }
 
@@ -1078,12 +1082,37 @@ export class TableController {
     );
   }
 
+  /** Why this hand gave a full offer, a Common-only one, none, or cost you a boon. */
+  private standingNote(): HTMLElement | null {
+    const lost = this.session.lostBoon;
+    switch (this.session.lastStanding) {
+      case 'best': {
+        return h('div', { class: 'boon-standing good' }, 'Best hand at the table: any rarity can show up.');
+      }
+      case 'second': {
+        return h('div', { class: 'boon-standing' }, 'Second best hand: Common boons only. Win the hand for a shot at Rare ones.');
+      }
+      case 'middle': {
+        return h('div', { class: 'boon-standing' }, 'Third best hand: no boon this time. Finish first or second to get one.');
+      }
+      case 'worst': {
+        return h('div', { class: 'boon-standing bad' }, lost !== null
+          ? `Worst hand at the table: you lost ${BOONS[lost.id].icon} ${boonName(lost)}.`
+          : 'Worst hand at the table: no boon. Had you held one, you would have lost it.');
+      }
+      default: {
+        return null;
+      }
+    }
+  }
+
   private renderBoonOffer(): HTMLElement {
     const offer = this.session.offer;
     const held = this.session.boons;
     const cap = BALANCE.boonCap;
     if (offer === null) {
       return h('div', { class: 'boon-offer done' },
+        this.standingNote(),
         h('div', { class: 'boon-offer-title' }, `Your boons at this table (${held.length}/${cap})`),
         held.length === 0
           ? h('div', { class: 'muted small-text' }, 'None.')
@@ -1107,6 +1136,7 @@ export class TableController {
     }
     const skip = this.session.skipReward(this.run.hp, this.run.maxHp);
     return h('div', { class: 'boon-offer' },
+      this.standingNote(),
       h('div', { class: 'boon-offer-title' },
         'Choose a table boon',
         h('span', { class: 'boon-offer-sub' }, ` · lasts until this table ends · ${held.length}/${cap} held`),
