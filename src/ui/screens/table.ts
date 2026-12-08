@@ -13,6 +13,7 @@ import {
   SUIT_SYMBOLS,
   SUITS,
   Suit,
+  TakenCard,
   Trick,
   cardId,
   ScoreLine,
@@ -46,6 +47,8 @@ import { runHeader, toggleInfoPopover } from './common';
 const COUNT_UP_DELAY = 350;
 
 const TABLE_SAVE_VERSION = 1;
+/** How long a taken chip pulses when its count goes up. Matches .pulse in style.css. */
+const TAKEN_PULSE_MS = 650;
 
 /** A table in progress, as stored between page loads. */
 interface TableSave {
@@ -92,6 +95,11 @@ export class TableController {
   private log: string[] = [];
   /** When the "Hearts are broken" banner disappears (performance.now() time), or 0. */
   private bannerUntil = 0;
+  /** Taken counts last drawn per seat, so a chip pulses when its number goes up. */
+  private shownCounts: ({ hearts: number; queen: boolean } | null)[] = [null, null, null, null];
+  /** When each seat's hearts and queen chips started pulsing (performance.now() time), or 0. */
+  private heartsPulseAt = [0, 0, 0, 0];
+  private queenPulseAt = [0, 0, 0, 0];
 
   constructor(app: App, run: RunState, nodeId: string) {
     this.app = app;
@@ -630,7 +638,9 @@ export class TableController {
     const score = this.session.table.scores[seat];
     let handPts = 0;
     if (this.session.hand.phase !== 'complete') {
-      handPts = currentHandPoints(this.session.hand, seat, this.session.rules);
+      const hand = this.session.hand;
+      const taken = hand.taken.map((_, s) => this.shownTaken(s));
+      handPts = currentHandPoints({ ...hand, taken }, seat, this.session.rules);
     }
     const target = this.session.target;
     const pct = Math.max(0, Math.min(100, (score / target) * 100));
@@ -644,9 +654,54 @@ export class TableController {
     );
   }
 
+  /**
+   * What a seat has taken, as far as the table shows it: a finished trick only
+   * counts once its cards have slid over to the seat that won it.
+   */
+  private shownTaken(seat: number): TakenCard[] {
+    const taken = this.session.hand.taken[seat];
+    const trick = this.displayTrick;
+    if (trick === null || trick.winner !== seat) {
+      return taken;
+    }
+    const onTable = new Set(trick.plays.map((p) => cardId(p.card)));
+    return taken.filter((t) => !onTable.has(cardId(t.card)));
+  }
+
+  /**
+   * Inline style that keeps a chip's pulse going across re-renders, or
+   * undefined once it is over. A negative delay resumes the animation where it was.
+   */
+  private pulseStyle(startedAt: number): string | undefined {
+    const elapsed = performance.now() - startedAt;
+    if (startedAt === 0 || elapsed >= TAKEN_PULSE_MS) {
+      return undefined;
+    }
+    return `animation-delay:-${Math.round(elapsed)}ms`;
+  }
+
+  /** Starts a chip's pulse when its count has gone up since it was last drawn. */
+  private notePulses(seat: number, hearts: number, queen: boolean): void {
+    const before = this.shownCounts[seat];
+    const now = performance.now();
+    if (before !== null && hearts > before.hearts) {
+      this.heartsPulseAt[seat] = now;
+    }
+    if (before !== null && queen && !before.queen) {
+      this.queenPulseAt[seat] = now;
+    }
+    if (hearts === 0) {
+      this.heartsPulseAt[seat] = 0;
+    }
+    if (!queen) {
+      this.queenPulseAt[seat] = 0;
+    }
+    this.shownCounts[seat] = { hearts, queen };
+  }
+
   /** What a seat has taken this hand: a heart counter and, if they have it, the Queen of Spades. */
   private renderTaken(seat: number): HTMLElement {
-    const taken = this.session.hand.taken[seat];
+    const taken = this.shownTaken(seat);
     let hearts = 0;
     let hasQueen = false;
     for (const t of taken) {
@@ -657,14 +712,18 @@ export class TableController {
         hasQueen = true;
       }
     }
+    this.notePulses(seat, hearts, hasQueen);
+    const heartsPulse = this.pulseStyle(this.heartsPulseAt[seat]);
+    const queenPulse = this.pulseStyle(this.queenPulseAt[seat]);
     const who = seat === PLAYER_SEAT ? 'You have' : `${this.name(seat)} has`;
     return h('div', { class: 'taken' },
       h('span', {
-        class: classes('taken-hearts', hearts === 0 && 'none'),
+        class: classes('taken-hearts', hearts === 0 && 'none', heartsPulse !== undefined && 'pulse'),
+        style: heartsPulse,
         title: `${who} taken ${hearts} heart${hearts === 1 ? '' : 's'} this hand.`,
       }, h('span', { class: 'taken-suit' }, '♥'), h('span', { class: 'taken-count' }, `${hearts}`)),
       hasQueen
-        ? h('span', { class: 'taken-queen', title: `${who} taken the Queen of Spades this hand.` }, 'Q♠')
+        ? h('span', { class: classes('taken-queen', queenPulse !== undefined && 'pulse'), style: queenPulse, title: `${who} taken the Queen of Spades this hand.` }, 'Q♠')
         : null,
     );
   }
