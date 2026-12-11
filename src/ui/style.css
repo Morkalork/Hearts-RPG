@@ -371,8 +371,9 @@ input {
   height: calc(var(--cw) * 1.4);
   border-radius: calc(var(--cw) * 0.09);
   background: var(--card);
-  border: 1px solid var(--card-edge);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  border: 1px solid #c9bd9f;
+  /* The shadow to the left marks where each card starts in an overlapping hand. */
+  box-shadow: -2px 0 5px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.35);
   color: var(--card-black);
   user-select: none;
   flex: none;
@@ -383,25 +384,37 @@ input {
   color: var(--card-red);
 }
 
+/*
+ * Card indexes use a condensed face so they stay large yet fit the narrow
+ * strip each card shows in an overlapping hand.
+ */
 .card .corner {
   position: absolute;
   display: flex;
   flex-direction: column;
   align-items: center;
   line-height: 0.95;
+  font-family: 'Roboto Condensed', 'Arial Narrow', sans-serif;
   font-weight: 700;
-  font-size: calc(var(--cw) * 0.3);
-  letter-spacing: -0.06em;
+  font-size: calc(var(--cw) * 0.29);
+  letter-spacing: -0.03em;
+}
+
+.card .corner .rank.ten {
+  /* Two digits in the space of one: squeeze them rather than let the next card cover the 0. */
+  letter-spacing: -0.12em;
+  transform: scaleX(0.78);
+  transform-origin: 30% 50%;
 }
 
 .card .corner .suit {
-  font-size: calc(var(--cw) * 0.26);
+  font-size: calc(var(--cw) * 0.21);
   letter-spacing: 0;
 }
 
 .card .corner.tl {
-  top: calc(var(--cw) * 0.05);
-  left: calc(var(--cw) * 0.04);
+  top: calc(var(--cw) * 0.045);
+  left: calc(var(--cw) * 0.035);
 }
 
 .card .corner.br {

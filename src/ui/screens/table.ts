@@ -37,7 +37,7 @@ import {
   spendConsumable,
 } from '../../run';
 import { BOONS, BoonInstance, boonDescription, boonName } from '../../content/boons';
-import { renderCard, renderCardBack } from '../cards';
+import { displayOrder, renderCard, renderCardBack } from '../cards';
 import { classes, delay, h } from '../dom';
 import { SPEED_TIMINGS, Speed } from '../settings';
 import type { App } from '../app';
@@ -815,7 +815,7 @@ export class TableController {
 
   private renderPlayer(): HTMLElement {
     const hand = this.session.hand;
-    const myCards = hand.hands[PLAYER_SEAT];
+    const myCards = displayOrder(hand.hands[PLAYER_SEAT]);
     const passing = hand.phase === 'passing';
     const legal = new Set(this.session.playerLegal().map(cardId));
     const myTurn = this.session.isPlayerTurn() && !this.busy && this.handResult === null && !this.autoFinishing && !this.passReview;
