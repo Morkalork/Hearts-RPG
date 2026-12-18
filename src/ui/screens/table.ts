@@ -823,12 +823,16 @@ export class TableController {
     const tookTrick = this.displayTrick !== null && this.displayTrick.winner === PLAYER_SEAT;
 
     // Cards sit in slots that shrink to fit the screen; each card overflows its
-    // slot so the hand overlaps like a real fan.
+    // slot so the hand overlaps like a real fan. On your turn, when only some
+    // cards can be played (following suit, say), the others are squeezed
+    // together so the cards you can play get the room.
     const count = myCards.length;
+    const squeeze = myTurn && !passing && legal.size > 0 && legal.size < count;
     const slots = myCards.map((card, index) => {
       const offset = index - (count - 1) / 2;
       const style = `--rot:${(offset * 0.9).toFixed(2)}deg;--arc:${(offset * offset * 0.3).toFixed(1)}px`;
-      return h('div', { class: 'hand-slot', style }, this.renderHandCard(card, passing, passable, legal, myTurn));
+      const squeezed = squeeze && !legal.has(cardId(card));
+      return h('div', { class: classes('hand-slot', squeezed && 'squeezed'), style }, this.renderHandCard(card, passing, passable, legal, myTurn));
     });
 
     return h('div', { class: classes('seat', 'player', myTurn && 'active', tookTrick && 'took') },

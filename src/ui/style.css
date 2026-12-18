@@ -1425,6 +1425,11 @@ input {
   transform-origin: 50% 100%;
 }
 
+/* A card you cannot play right now: only a sliver shows, leaving room for the ones you can. */
+.hand-slot.squeezed {
+  flex: 0 1 calc(var(--cw) * 0.16);
+}
+
 .hand-slot:last-child {
   flex: none;
   width: var(--cw);
